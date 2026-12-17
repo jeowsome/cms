@@ -28,9 +28,15 @@ _SECTION_WORDS = (
 	"tag|interlude|instrumental|stanza|saknong|tulay|hook|vamp|turnaround|ad[- ]?lib|"
 	"final chorus|last chorus|post-?chorus|ch|v(?=\\s*\\d)"
 )
+# One label: optional "Higher/Final/…" prefix, a section word, optional number.
+_ONE_SECTION = rf"(?:(?:higher|lower|last|final|repeat)\s+)?(?:{_SECTION_WORDS})(?:\s*\d+|\s+[ivx]+)?"
 _SECTION_RE = re.compile(
-	rf"^[\[\(]?\s*(?:{_SECTION_WORDS})(?:\s*\d+|\s+[ivx]+)?\s*(?:\(?x?\d*x?\)?)?\s*[\]\)]?\s*:?\s*$", re.I
+	rf"^[\[\(]?\s*{_ONE_SECTION}(?:\s*/\s*{_ONE_SECTION})*\s*"  # "Bridge/Outro"
+	rf"(?:\((?:repeat|x?\d*x?|\d+x)\)|\(?x\d+\)?)?\s*[\]\)]?\s*:?\s*$",  # "(Repeat)", "x2"
+	re.I,
 )
+# "Transition to Worthy, You Are Worthy" — a medley hand-off label.
+_TRANSITION_RE = re.compile(r"^\s*transition\b.{0,60}$", re.I)
 # "Intro: G C D", "Chorus: (x2)" — a label followed by chords on one line.
 _LABELLED_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 \-']{0,24}?)\s*[:\-–]\s+(.*\S)\s*$")
 _KEY_RE = re.compile(r"^\s*\(?\s*key\s*(?:of|:|-|=)?\s*([A-G](?:#|b)?m?)\s*\)?\s*$", re.I)
@@ -68,7 +74,11 @@ def is_chord_line(line):
 
 def is_section(line):
 	s = line.strip()
-	return bool(s) and len(s) <= 32 and bool(_SECTION_RE.match(s))
+	if not s:
+		return False
+	if _TRANSITION_RE.match(s) and s.upper() == s:
+		return True
+	return len(s) <= 40 and bool(_SECTION_RE.match(s))
 
 
 def is_chordpro(text):
