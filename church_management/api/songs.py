@@ -391,7 +391,7 @@ def setlists_for_dates(dates):
 	if not lists:
 		return {}
 	items = frappe.db.sql(
-		"""select i.parent, i.song, i.song_key, i.notes, s.title, s.song_key as original_key, s.language
+		"""select i.parent, i.song, i.song_key, i.section, i.notes, s.title, s.song_key as original_key, s.language
 		from `tabWorship Setlist Item` i join `tabSong` s on s.name = i.song
 		where i.parent in %(p)s order by i.idx asc""",
 		{"p": [s.name for s in lists]}, as_dict=True,
@@ -401,6 +401,7 @@ def setlists_for_dates(dates):
 		by_parent.setdefault(it.parent, []).append({
 			"song": it.song, "title": it.title, "song_key": it.song_key or "",
 			"original_key": it.original_key or "", "language": it.language, "notes": it.notes or "",
+			"section": it.section or "",
 		})
 	leader = perms.is_worship_leader()
 	return {
@@ -427,7 +428,10 @@ def save_setlist(service_date, items, title=None):
 	if title is not None:
 		doc.title = title
 	doc.set("items", [
-		{"song": it.get("song"), "song_key": it.get("song_key") or "", "notes": it.get("notes") or ""}
+		{
+			"song": it.get("song"), "song_key": it.get("song_key") or "",
+			"section": (it.get("section") or "").strip(), "notes": it.get("notes") or "",
+		}
 		for it in items if it.get("song")
 	])
 	if name:
@@ -466,6 +470,7 @@ def _setlist_payload(doc):
 				**_song_dict(songs[it.song], include_private=False),
 				"setlist_key": it.song_key or "",
 				"setlist_notes": it.notes or "",
+				"setlist_section": it.section or "",
 			}
 			for it in doc.items or [] if it.song in songs
 		],

@@ -210,19 +210,19 @@ const label = "text-[10px] font-black uppercase tracking-widest text-ink-400";
 
 <template>
   <div class="bg-[#f0eee9] min-h-full">
+    <MusicHeader :title="isNew ? 'New song' : form.title || 'Edit song'" :subtitle="isNew ? 'Add lyrics and chords' : 'Edit song'">
+      <button class="px-3 py-1.5 text-xs font-medium text-ink-600 hover:bg-ink-50 rounded-lg" @click="cancel">Cancel</button>
+      <button
+        v-if="form.needs_review && !isNew"
+        class="hidden sm:inline-flex px-3 py-1.5 text-xs font-bold text-amber-800 bg-amber-50 ring-1 ring-amber-200 rounded-lg hover:bg-amber-100 disabled:opacity-50"
+        :disabled="saving"
+        @click="save(true)"
+      >Save &amp; mark reviewed</button>
+      <button class="px-3 py-1.5 text-xs font-bold bg-rose-600 text-white rounded-lg hover:bg-rose-700 disabled:bg-ink-300" :disabled="saving || loading" @click="save()">
+        {{ saving ? "Saving…" : "Save" }}
+      </button>
+    </MusicHeader>
     <div class="max-w-6xl mx-auto bg-white min-h-screen shadow">
-      <MusicHeader :title="isNew ? 'New song' : form.title || 'Edit song'" :subtitle="isNew ? 'Add lyrics and chords' : 'Edit song'">
-        <button class="px-3 py-1.5 text-xs font-medium text-ink-600 hover:bg-ink-50 rounded-lg" @click="cancel">Cancel</button>
-        <button
-          v-if="form.needs_review && !isNew"
-          class="hidden sm:inline-flex px-3 py-1.5 text-xs font-bold text-amber-800 bg-amber-50 ring-1 ring-amber-200 rounded-lg hover:bg-amber-100 disabled:opacity-50"
-          :disabled="saving"
-          @click="save(true)"
-        >Save &amp; mark reviewed</button>
-        <button class="px-3 py-1.5 text-xs font-bold bg-rose-600 text-white rounded-lg hover:bg-rose-700 disabled:bg-ink-300" :disabled="saving || loading" @click="save()">
-          {{ saving ? "Saving…" : "Save" }}
-        </button>
-      </MusicHeader>
 
       <div v-if="loading" class="px-6 py-10 text-center text-sm text-ink-400">Loading…</div>
 

@@ -126,6 +126,12 @@ after_migrate = [
 # }
 
 # Scheduled Tasks
+scheduler_events = {
+	"daily": [
+		"church_management.api.music_schedule.daily_rotation_job",
+	],
+}
+
 # ---------------
 
 # scheduler_events = {

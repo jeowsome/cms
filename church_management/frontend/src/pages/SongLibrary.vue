@@ -101,13 +101,13 @@ const usedTags = computed(() => {
 
 <template>
   <div class="bg-[#f0eee9] min-h-full">
+    <MusicHeader title="Song Library" :subtitle="`${store.songs.length} songs · chords for keys, guitar and bass`">
+      <template v-if="session.isWorshipLeader">
+        <button class="px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50 rounded-lg ring-1 ring-rose-200" @click="router.push('/music/songs/import')">Import PDFs</button>
+        <button class="px-3 py-1.5 text-xs font-bold bg-rose-600 text-white rounded-lg hover:bg-rose-700" @click="router.push('/music/songs/new')">New song</button>
+      </template>
+    </MusicHeader>
     <div class="max-w-4xl mx-auto bg-white min-h-screen shadow">
-      <MusicHeader title="Song Library" :subtitle="`${store.songs.length} songs · chords for keys, guitar and bass`">
-        <template v-if="session.isWorshipLeader">
-          <button class="px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50 rounded-lg ring-1 ring-rose-200" @click="router.push('/music/songs/import')">Import PDFs</button>
-          <button class="px-3 py-1.5 text-xs font-bold bg-rose-600 text-white rounded-lg hover:bg-rose-700" @click="router.push('/music/songs/new')">New song</button>
-        </template>
-      </MusicHeader>
 
       <!-- Filters -->
       <div class="px-4 sm:px-6 pt-4 pb-3 space-y-3 border-b border-ink-100">

@@ -1,4 +1,5 @@
 <script setup>
+import MusicHeader from "@/components/MusicHeader.vue";
 import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { call } from "@/composables/useFrappeApi";
 import { useRealtime } from "@/composables/useRealtime";
@@ -54,6 +55,22 @@ function pick(r) {
 function startEdit() {
   draft.value = JSON.parse(JSON.stringify(selected.value));
   editing.value = true;
+}
+
+async function linkSuggested(m) {
+  acting.value = true;
+  try {
+    await call("church_management.api.music_team.update_registration", {
+      name: selected.value.name,
+      patch: { matched_church_member: m.name },
+    });
+    actionMsg.value = `Linked to ${m.full_name}. Accepting gives that record a login.`;
+    await load();
+  } catch (e) {
+    actionMsg.value = e.message || "Could not link.";
+  } finally {
+    acting.value = false;
+  }
 }
 
 async function saveEdit() {
@@ -171,6 +188,7 @@ async function logout() { await session.logout(); router.replace("/login"); }
 
 <template>
   <div class="bg-[#f0eee9] min-h-full">
+    <MusicHeader title="Sign-ups" subtitle="People who asked to join the music team" />
     <div class="bg-gradient-to-br from-rose-600 to-rose-800 text-white px-6 sm:px-12 pt-10 pb-16 relative overflow-hidden">
       <div class="absolute -top-20 -right-20 w-64 h-64 rounded-full bg-white/10" />
       <div class="relative max-w-6xl mx-auto flex items-start justify-between gap-4">
@@ -358,7 +376,21 @@ async function logout() { await session.logout(); router.replace("/login"); }
                   </div>
                 </div>
                 <div v-if="!selected.matched_church_member" class="px-4 py-3 text-[12px] text-ink-600 bg-amber-50/40 border-t border-amber-200">
-                  No Church Member matched yet. Use <strong>Edit</strong> above to set the matched record by envelope number.
+                  <template v-if="selected.suggested_members?.length">
+                    <p class="font-semibold text-ink-800">Already on the music team? Link this sign-up to their record:</p>
+                    <div class="mt-2 flex flex-wrap gap-1.5">
+                      <button v-for="m in selected.suggested_members" :key="m.name" type="button" :disabled="acting"
+                        class="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-ink-800 ring-1 ring-amber-300 hover:bg-amber-100 disabled:opacity-50"
+                        @click="linkSuggested(m)">
+                        {{ m.full_name }}
+                        <span class="font-mono text-[10px] text-ink-400">{{ m.envelope_number }}</span>
+                      </button>
+                    </div>
+                    <p class="mt-2 text-ink-500">Or use <strong>Edit</strong> above to set the matched record by envelope number.</p>
+                  </template>
+                  <template v-else>
+                    No Church Member matched yet. Use <strong>Edit</strong> above to set the matched record by envelope number.
+                  </template>
                 </div>
               </div>
             </div>

@@ -92,7 +92,10 @@ function back() {
             @click="go(i)"
           >
             <span class="text-[10px] font-black w-4 opacity-60">{{ i + 1 }}</span>
-            <span class="flex-1 text-sm font-semibold truncate">{{ it.title }}</span>
+            <span class="flex-1 min-w-0">
+              <span v-if="it.setlist_section" class="block text-[9px] font-black uppercase tracking-widest opacity-60">{{ it.setlist_section }}</span>
+              <span class="block text-sm font-semibold truncate">{{ it.title }}</span>
+            </span>
             <span class="text-[11px] font-bold" :class="dark ? 'text-amber-300' : 'text-rose-700'">{{ it.setlist_key || it.song_key }}</span>
           </button>
         </div>

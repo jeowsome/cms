@@ -1,4 +1,5 @@
 <script setup>
+import MusicHeader from "@/components/MusicHeader.vue";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { call } from "@/composables/useFrappeApi";
@@ -112,6 +113,7 @@ onMounted(async () => { await loadSkills(); await load(); });
 
 <template>
   <div v-if="profile" class="bg-[#f0eee9] min-h-full">
+    <MusicHeader title="My profile" subtitle="Your account and photo" />
     <div class="bg-gradient-to-br from-rose-600 to-rose-800 text-white px-6 sm:px-12 pt-10 pb-20 relative overflow-hidden">
       <div class="absolute -top-20 -right-20 w-64 h-64 rounded-full bg-white/10" />
       <div class="relative max-w-5xl mx-auto flex items-start justify-between gap-4">

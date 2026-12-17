@@ -1,0 +1,152 @@
+{
+ "actions": [],
+ "creation": "2026-12-17 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "section_rotation",
+  "release_timing",
+  "auto_draft",
+  "sunday_lineup_policy",
+  "column_break_rot",
+  "max_consecutive_before_rest",
+  "auto_fill_on_decline",
+  "last_drafted",
+  "section_services",
+  "morning_roles",
+  "evening_roles",
+  "column_break_svc",
+  "practice_weekday",
+  "practice_time",
+  "practice_location"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_rotation",
+   "fieldtype": "Section Break",
+   "label": "Rotation"
+  },
+  {
+   "fieldname": "release_timing",
+   "fieldtype": "Select",
+   "label": "Release next month's rotation",
+   "options": "End of Month\n25th of Month\n2 Weeks Prior",
+   "default": "End of Month"
+  },
+  {
+   "fieldname": "auto_draft",
+   "fieldtype": "Check",
+   "label": "Draft next month automatically",
+   "default": "1",
+   "description": "On the release day, draft next month's lineup with auto-assign and alert the leaders to review and publish."
+  },
+  {
+   "fieldname": "sunday_lineup_policy",
+   "fieldtype": "Select",
+   "label": "Sunday lineups",
+   "options": "Separate lineups\nSame lineup for both services",
+   "default": "Separate lineups"
+  },
+  {
+   "fieldname": "column_break_rot",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "max_consecutive_before_rest",
+   "fieldtype": "Int",
+   "label": "Consecutive services before rest",
+   "default": "4"
+  },
+  {
+   "fieldname": "auto_fill_on_decline",
+   "fieldtype": "Check",
+   "label": "Auto-fill when someone declines",
+   "default": "1"
+  },
+  {
+   "fieldname": "last_drafted",
+   "fieldtype": "Data",
+   "label": "Last drafted month",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_services",
+   "fieldtype": "Section Break",
+   "label": "Service templates"
+  },
+  {
+   "fieldname": "morning_roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Morning service roles",
+   "options": "Music Service Role"
+  },
+  {
+   "fieldname": "evening_roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Evening service roles",
+   "options": "Music Service Role"
+  },
+  {
+   "fieldname": "column_break_svc",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "practice_weekday",
+   "fieldtype": "Select",
+   "label": "Practice day",
+   "options": "Saturday\nFriday\nThursday\nWednesday\nSunday",
+   "default": "Saturday"
+  },
+  {
+   "fieldname": "practice_time",
+   "fieldtype": "Time",
+   "label": "Practice time",
+   "description": "Defaults to 4:00 PM."
+  },
+  {
+   "fieldname": "practice_location",
+   "fieldtype": "Data",
+   "label": "Practice location",
+   "default": "Sanctuary"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-17 18:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Church Management",
+ "name": "Music Team Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "role": "System Manager",
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1,
+   "share": 1,
+   "email": 1
+  },
+  {
+   "read": 1,
+   "role": "Music Team Leader",
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1,
+   "share": 1,
+   "email": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "issingle": 1
+}

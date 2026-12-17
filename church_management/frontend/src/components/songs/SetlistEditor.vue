@@ -36,6 +36,12 @@ watch(() => props.setlist, (s) => {
   items.value = (s?.items || []).map((it) => ({ ...it }));
 }, { immediate: true });
 
+// Where each song sits in the service (shown to the team on their schedule).
+const SECTIONS = ["Opening", "Praise", "Worship", "Offering", "Response", "Closing", "Special"];
+function sectionsFor(it) {
+  return it.section && !SECTIONS.includes(it.section) ? [it.section, ...SECTIONS] : SECTIONS;
+}
+
 function keysFor(it) {
   return parseKey(it.original_key)?.minor ? MINOR_KEYS : MAJOR_KEYS;
 }
@@ -47,7 +53,7 @@ async function persist() {
   try {
     const r = await call(store.API + "save_setlist", {
       service_date: props.serviceDate,
-      items: items.value.map(({ song, song_key, notes }) => ({ song, song_key, notes })),
+      items: items.value.map(({ song, song_key, section, notes }) => ({ song, song_key, section, notes })),
     });
     if (mine !== seq) return;
     acked = mine;
@@ -66,7 +72,7 @@ function add(songs) {
   picking.value = false;
   items.value = [
     ...items.value,
-    ...songs.map((s) => ({ song: s.name, title: s.title, song_key: "", original_key: s.song_key || "", language: s.language, notes: "" })),
+    ...songs.map((s) => ({ song: s.name, title: s.title, song_key: "", section: "", original_key: s.song_key || "", language: s.language, notes: "" })),
   ];
   persist();
 }
@@ -127,6 +133,15 @@ async function setShare(enabled) {
         <span class="text-[10px] font-black text-ink-400 w-4 shrink-0">{{ i + 1 }}</span>
         <div class="min-w-0 flex-1">
           <RouterLink :to="`/music/songs/${encodeURIComponent(it.song)}`" class="block text-sm font-semibold text-ink-900 truncate hover:text-rose-700">{{ it.title }}</RouterLink>
+          <select
+            v-model="it.section"
+            class="sm:hidden mt-0.5 text-[11px] font-semibold text-rose-700 bg-transparent outline-none"
+            :aria-label="`Section for ${it.title}`"
+            @change="persist"
+          >
+            <option value="">+ Section</option>
+            <option v-for="sec in sectionsFor(it)" :key="sec" :value="sec">{{ sec }}</option>
+          </select>
           <input
             v-model="it.notes"
             placeholder="Note for the team (optional)"
@@ -134,6 +149,15 @@ async function setShare(enabled) {
             @input="notesChanged"
           />
         </div>
+        <select
+          v-model="it.section"
+          class="h-8 w-[5.75rem] px-1 text-[11px] font-semibold bg-ink-50 border border-ink-200 rounded-lg outline-none focus:border-rose-500 shrink-0 hidden sm:block"
+          :aria-label="`Section for ${it.title}`"
+          @change="persist"
+        >
+          <option value="">Section</option>
+          <option v-for="sec in sectionsFor(it)" :key="sec" :value="sec">{{ sec }}</option>
+        </select>
         <select
           v-model="it.song_key"
           class="h-8 w-[4.75rem] px-1 text-xs font-bold bg-ink-50 border border-ink-200 rounded-lg outline-none focus:border-rose-500 shrink-0"

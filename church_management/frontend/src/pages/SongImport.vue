@@ -160,10 +160,10 @@ const label = "text-[10px] font-black uppercase tracking-widest text-ink-400";
 
 <template>
   <div class="bg-[#f0eee9] min-h-full">
+    <MusicHeader title="Import song PDFs" subtitle="Typed PDFs with chords above the lyrics convert automatically">
+      <button class="px-3 py-1.5 text-xs font-medium text-ink-600 hover:bg-ink-50 rounded-lg" @click="router.push('/music/songs')">Library</button>
+    </MusicHeader>
     <div class="max-w-4xl mx-auto bg-white min-h-screen shadow">
-      <MusicHeader title="Import song PDFs" subtitle="Typed PDFs with chords above the lyrics convert automatically">
-        <button class="px-3 py-1.5 text-xs font-medium text-ink-600 hover:bg-ink-50 rounded-lg" @click="router.push('/music/songs')">Library</button>
-      </MusicHeader>
 
       <!-- 1. Setup -->
       <div v-if="step === 'setup'" class="p-4 sm:p-6 space-y-5">

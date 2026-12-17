@@ -1,0 +1,128 @@
+<script setup>
+/** One service the member is on: role + status, actions, practice, setlist and the full lineup. */
+import { computed, ref } from "vue";
+import { fmtPractice, fmtTime, monthShort, dayNum, weekdayShort, relDays } from "@/utils/musicFormat";
+import SlotStatus from "@/components/music/SlotStatus.vue";
+import SetlistPeek from "@/components/music/SetlistPeek.vue";
+
+const props = defineProps({
+  svc: { type: Object, required: true },
+  busy: { type: Boolean, default: false },
+  featured: { type: Boolean, default: false },
+});
+const emit = defineEmits(["accept", "undo", "decline", "swap"]);
+const showSongs = ref(props.featured);
+
+const filled = computed(() => props.svc.lineup.filter((l) => l.member).length);
+const songCount = computed(() => (props.svc.setlist?.items?.length || 0) + (props.svc.songs_text ? props.svc.songs_text.split("\n").filter((s) => s.trim()).length : 0));
+
+const chipCls = (l) => {
+  if (l.is_me) return "bg-rose-700 text-white ring-rose-700";
+  if (!l.member) return "bg-white text-rose-700 ring-transparent border border-dashed border-rose-300";
+  return l.status === "accepted" ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : "bg-white text-stone-700 ring-stone-200";
+};
+</script>
+
+<template>
+  <article
+    class="overflow-hidden rounded-3xl bg-white shadow-[0_1px_2px_rgba(28,25,23,0.05)] ring-1 transition hover:shadow-md"
+    :class="svc.status === 'assigned' ? 'ring-amber-200' : 'ring-stone-200/80'"
+  >
+    <div class="flex gap-4 p-4 md:p-5">
+      <div
+        class="flex w-14 shrink-0 flex-col items-center justify-center rounded-2xl py-2 text-center"
+        :class="svc.service === 'Morning' ? 'bg-rose-50 text-rose-800' : 'bg-stone-900 text-white'"
+      >
+        <span class="text-[10px] font-bold tracking-[0.14em] opacity-80">{{ monthShort(svc.date) }}</span>
+        <span class="font-display text-2xl font-extrabold leading-none">{{ dayNum(svc.date) }}</span>
+        <span class="mt-0.5 text-[10px] font-semibold opacity-70">{{ weekdayShort(svc.date) }}</span>
+      </div>
+
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 class="font-display text-base font-bold text-stone-900">{{ svc.service }} worship</h3>
+          <span class="text-sm text-stone-500">{{ fmtTime(svc.time) }}</span>
+          <span class="text-xs font-semibold text-stone-400">· {{ relDays(svc.date) }}</span>
+          <span v-if="!svc.published" class="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-stone-500">Draft</span>
+        </div>
+        <p v-if="svc.theme || svc.sermon_title" class="mt-0.5 truncate text-[13px] text-stone-500">
+          {{ [svc.theme, svc.sermon_title].filter(Boolean).join(" · ") }}
+        </p>
+        <div class="mt-2.5 flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center rounded-xl bg-rose-700 px-3 py-1 text-sm font-bold text-white shadow-sm shadow-rose-900/20">{{ svc.role }}</span>
+          <SlotStatus :status="svc.status" />
+          <span v-if="svc.auto_filled_from_name" class="rounded-full bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-200">
+            Covering for {{ svc.auto_filled_from_name }}
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="flex flex-wrap gap-2 px-4 pb-4 md:px-5">
+      <button
+        v-if="svc.status === 'assigned'"
+        class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
+        :disabled="busy"
+        @click="emit('accept')"
+      >
+        <span v-if="busy" class="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+        <svg v-else class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
+        I'll be there
+      </button>
+      <button
+        v-else
+        class="inline-flex items-center gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
+        title="Undo accept"
+        :disabled="busy"
+        @click="emit('undo')"
+      >
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
+        Accepted
+      </button>
+      <button class="rounded-xl bg-white px-3.5 py-2.5 text-sm font-semibold text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50" @click="emit('swap')">Swap</button>
+      <button class="rounded-xl bg-white px-3.5 py-2.5 text-sm font-semibold text-rose-700 ring-1 ring-stone-200 hover:bg-rose-50" @click="emit('decline')">Can't make it</button>
+    </div>
+
+    <!-- Practice -->
+    <div v-if="svc.practice_datetime || svc.worship_leader_notes" class="mx-4 mb-4 space-y-2 rounded-2xl bg-[#faf6f0] p-3 ring-1 ring-[#efe6d8] md:mx-5">
+      <div v-if="svc.practice_datetime" class="flex items-center gap-2.5 text-sm">
+        <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-amber-700 ring-1 ring-[#efe6d8]">
+          <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
+        </span>
+        <span><span class="font-semibold text-stone-900">Practice</span> <span class="text-stone-600">{{ fmtPractice(svc.practice_datetime) }}<template v-if="svc.practice_location"> · {{ svc.practice_location }}</template></span></span>
+      </div>
+      <p v-if="svc.worship_leader_notes" class="whitespace-pre-line text-[13px] text-stone-600">{{ svc.worship_leader_notes }}</p>
+    </div>
+
+    <!-- Songs -->
+    <div class="border-t border-stone-100 px-4 py-3 md:px-5">
+      <button class="flex w-full items-center justify-between text-left" :aria-expanded="showSongs" @click="showSongs = !showSongs">
+        <span class="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">Songs <span class="text-stone-400">· {{ songCount || "none yet" }}</span></span>
+        <svg class="h-4 w-4 text-stone-400 transition" :class="showSongs ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
+      </button>
+      <div v-if="showSongs" class="mt-2.5">
+        <SetlistPeek :setlist="svc.setlist" :songs-text="svc.songs_text" />
+      </div>
+    </div>
+
+    <!-- Lineup -->
+    <div class="border-t border-stone-100 bg-stone-50/60 px-4 py-3 md:px-5">
+      <div class="mb-2 flex items-center justify-between">
+        <span class="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">Lineup</span>
+        <span class="text-[11px] font-semibold" :class="filled === svc.lineup.length ? 'text-emerald-700' : 'text-amber-700'">{{ filled }}/{{ svc.lineup.length }} filled</span>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <span
+          v-for="l in svc.lineup" :key="l.role"
+          class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ring-1 ring-inset"
+          :class="chipCls(l)"
+          :title="l.member ? `${l.role}: ${l.member_name} (${l.status === 'accepted' ? 'accepted' : 'waiting'})` : `${l.role}: open`"
+        >
+          <span class="font-semibold opacity-80">{{ l.role }}</span>
+          <span class="font-bold">{{ l.is_me ? "You" : l.member ? l.member_name.split(" ")[0] : "Open" }}</span>
+        </span>
+      </div>
+    </div>
+  </article>
+</template>

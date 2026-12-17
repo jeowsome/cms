@@ -555,6 +555,7 @@ def list_registrations(status=None):
 			r["matched_church_member"] = frappe.db.get_value(
 				"Church Member", {"envelope_number": r["envelope_number"]}, "name"
 			)
+		r["suggested_members"] = [] if r["matched_church_member"] or r["status"] != "Pending" else _suggest_members(r)
 		if r["matched_church_member"]:
 			cm = frappe.db.get_value(
 				"Church Member",
@@ -566,6 +567,37 @@ def list_registrations(status=None):
 				cm["birthday"] = str(cm["birthday"]) if cm.get("birthday") else None
 				r["matched_church_member_data"] = cm
 	return rows
+
+
+def _suggest_members(reg):
+	"""Music team members added by a leader (no account yet) whose name looks like
+	the registrant's — so a self-registration can be linked to that record."""
+	first = (reg.get("first_name") or "").strip().lower()
+	last = (reg.get("last_name") or "").strip().lower()
+	if not first and not last:
+		return []
+	rows = frappe.db.sql(
+		"""select cm.name, cm.firstname, cm.lastname, cm.envelope_number, cm.email_address
+		from `tabChurch Member` cm
+		where exists (select 1 from `tabMusic Role Preference` p where p.parent = cm.name)
+		  and (lower(cm.firstname) like %(f)s or lower(ifnull(cm.lastname, '')) like %(l)s)
+		limit 20""",
+		{"f": (first[:3] + "%") if first else "-", "l": (last[:3] + "%") if last else "-"},
+		as_dict=True,
+	)
+	out = []
+	for r in rows:
+		if r.email_address and frappe.db.exists("User", r.email_address):
+			continue  # already has a login
+		f, l = (r.firstname or "").lower(), (r.lastname or "").lower()
+		score = (2 if f == first else 1 if f[:3] == first[:3] else 0) + (2 if l == last else 1 if l and l[:3] == last[:3] else 0)
+		if score >= 2:
+			out.append({
+				"name": r.name, "full_name": ((r.firstname or "") + " " + (r.lastname or "")).strip(),
+				"envelope_number": r.envelope_number, "score": score,
+			})
+	out.sort(key=lambda x: -x["score"])
+	return out[:4]
 
 
 @frappe.whitelist()
@@ -614,8 +646,14 @@ def accept_registration(name):
 	# Update Church Member contact info if missing
 	cm = frappe.get_doc("Church Member", church_member)
 	updates = {}
-	if not cm.email_address:
-		updates["email_address"] = doc.email
+	# The login links to the Church Member by email, so the registration's
+	# email wins (a placeholder created by the leader usually has none).
+	reg_email = (doc.email or "").strip().lower()
+	if reg_email and (cm.email_address or "").strip().lower() != reg_email:
+		holder = frappe.db.get_value("Church Member", {"email_address": reg_email, "name": ["!=", cm.name]})
+		if holder:
+			frappe.throw(f"{reg_email} already belongs to church member {holder}. Match the registration to that record instead.")
+		updates["email_address"] = reg_email
 	if not cm.contact_number:
 		updates["contact_number"] = doc.contact_number
 	for k, v in updates.items():
@@ -636,43 +674,8 @@ def accept_registration(name):
 			})
 	cm.save(ignore_permissions=True)
 
-	# Create / update User
-	temp_password = _gen_temp_password()
-	if frappe.db.exists("User", doc.email):
-		user = frappe.get_doc("User", doc.email)
-		# Refuse if the existing Frappe user already holds roles beyond the
-		# auto-assigned baseline. Prevents a registration from silently bolting
-		# `Music Team Member` onto an admin/staff account — those cases need a
-		# human to decide whether to merge or use a different email.
-		baseline_roles = {"All", "Guest"}
-		extra_roles = {r.role for r in (user.get("roles") or [])} - baseline_roles
-		if extra_roles:
-			frappe.throw(
-				f"A Frappe user with email {doc.email} already exists and holds other roles "
-				f"({', '.join(sorted(extra_roles))}). Resolve manually before accepting."
-			)
-	else:
-		user = frappe.get_doc({
-			"doctype": "User",
-			"email": doc.email,
-			"first_name": doc.first_name,
-			"last_name": doc.last_name,
-			"send_welcome_email": 0,
-			"user_type": "Website User",
-			"enabled": 1,
-		})
-	if {"role": "Music Team Member"} not in [{"role": r.role} for r in user.get("roles") or []]:
-		user.append("roles", {"role": "Music Team Member"})
-	user.flags.ignore_permissions = True
-	if user.is_new():
-		user.insert(ignore_permissions=True)
-	else:
-		user.save(ignore_permissions=True)
-
-	from frappe.utils.password import update_password
-	update_password(user.name, temp_password)
-	# Force password change on first login
-	frappe.db.set_value("User", user.name, "reset_password_key", "")
+	user_name, created = provision_music_user(doc.email, doc.first_name, doc.last_name, send_email=False)
+	temp_password = _set_temp_password(user_name) if created else None
 
 	# Mark registration accepted + link
 	doc.status = "Accepted"
@@ -680,31 +683,76 @@ def accept_registration(name):
 	doc.reviewed_on = now_datetime()
 	doc.reviewed_by = frappe.session.user
 	doc.save(ignore_permissions=True)
-
-	# Cache flag drives the SPA's "force change password on next login" gate
-	frappe.cache().set_value(f"music_temp_pw:{user.name}", "1")
-
 	frappe.db.commit()
+	if temp_password:
+		_send_welcome(doc.email, doc.first_name, temp_password)
 
+	_emit("registration_accepted", {"name": doc.name})
+	return {"ok": True, "user": user_name}
+
+
+def provision_music_user(email, first_name, last_name, send_email=True):
+	"""Create (or reuse) the website user for a music team member and give them the
+	Music Team Member role. Returns (user_name, created). Only a new account gets a
+	temporary password (emailed when send_email); an existing account keeps its
+	password and just gains the role."""
+	email = (email or "").strip().lower()
+	created = not frappe.db.exists("User", email)
+	if created:
+		user = frappe.get_doc({
+			"doctype": "User",
+			"email": email,
+			"first_name": first_name or email.split("@")[0],
+			"last_name": last_name or "",
+			"send_welcome_email": 0,
+			"user_type": "Website User",
+			"enabled": 1,
+		})
+	else:
+		user = frappe.get_doc("User", email)
+		user.enabled = 1
+	if "Music Team Member" not in [r.role for r in user.get("roles") or []]:
+		user.append("roles", {"role": "Music Team Member"})
+	user.flags.ignore_permissions = True
+	if created:
+		user.insert(ignore_permissions=True)
+	else:
+		user.save(ignore_permissions=True)
+	if created and send_email:
+		temp_password = _set_temp_password(user.name)
+		frappe.db.commit()
+		_send_welcome(email, first_name, temp_password)
+	return user.name, created
+
+
+def _set_temp_password(user_name):
+	from frappe.utils.password import update_password
+
+	temp_password = _gen_temp_password()
+	update_password(user_name, temp_password)
+	frappe.db.set_value("User", user_name, "reset_password_key", "")
+	# Cache flag drives the SPA's "force change password on next login" gate
+	frappe.cache().set_value(f"music_temp_pw:{user_name}", "1")
+	return temp_password
+
+
+def _send_welcome(email, first_name, temp_password):
 	site_url = frappe.utils.get_url()
 	try:
 		frappe.sendmail(
-			recipients=[doc.email],
+			recipients=[email],
 			subject="You're in — Music Team account",
 			template="music_registration_accepted",
 			args={
-				"first_name": doc.first_name,
-				"email": doc.email,
+				"first_name": first_name,
+				"email": email,
 				"temp_password": temp_password,
 				"login_url": f"{site_url}/church_management#/login",
 			},
 			now=True,
 		)
 	except Exception:
-		frappe.log_error(frappe.get_traceback(), "Music registration acceptance email failed")
-
-	_emit("registration_accepted", {"name": doc.name})
-	return {"ok": True, "user": user.name}
+		frappe.log_error(frappe.get_traceback(), "Music team welcome email failed")
 
 
 REG_TO_CM_FIELDS = {
@@ -1253,10 +1301,10 @@ def set_worship_plan(month, year, sunday_date, songs=None, practice_datetime=Non
 	"""Worship Leader sets songs / practice / notes for one Sunday in a schedule."""
 	perms.require_worship_leader()
 	year = int(year)
-	sched_name = frappe.db.get_value("Ministry Schedule", {"month": month, "year": year}, "name")
-	if not sched_name:
-		frappe.throw("Schedule does not exist for that month/year yet.")
-	doc = frappe.get_doc("Ministry Schedule", sched_name)
+	from church_management.api.music_schedule import _ensure_schedule
+
+	doc = _ensure_schedule(month, year)
+	sched_name = doc.name
 	target = None
 	for s in (doc.sundays or []):
 		if str(s.sunday_date) == str(sunday_date):

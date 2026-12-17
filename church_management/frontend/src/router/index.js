@@ -47,15 +47,22 @@ const routes = [
   { path: "/donations/:name", name: "DonationForm", component: () => import("@/pages/DonationForm.vue"), props: true, meta: { requiresAuth: true, requiresDonation: true } },
 
   // Music team (any music role required)
-  { path: "/music", redirect: "/music/lineup" },
+  { path: "/music", redirect: "/music/me" },
+  // Member workspace
+  { path: "/music/me", name: "MusicMySchedule", component: () => import("@/pages/MusicMySchedule.vue"), meta: { requiresAuth: true, requiresMusic: true } },
+  { path: "/music/availability", name: "MusicAvailability", component: () => import("@/pages/MusicAvailability.vue"), meta: { requiresAuth: true, requiresMusic: true } },
+  { path: "/music/rhythm", name: "MusicRhythm", component: () => import("@/pages/MusicRhythm.vue"), meta: { requiresAuth: true, requiresMusic: true } },
+  { path: "/music/profile", name: "MusicProfile", component: () => import("@/pages/MusicProfile.vue"), meta: { requiresAuth: true, requiresMusic: true } },
+  // Leader workspace
   { path: "/music/lineup", name: "MusicLineup", component: () => import("@/pages/MusicLineup.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresWorshipLeader: true } },
-  { path: "/music/roles", name: "MusicRoles", component: () => import("@/pages/MusicRoles.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
-  { path: "/music/unavail", name: "MusicUnavail", component: () => import("@/pages/MusicUnavail.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
-  { path: "/music/me", name: "MusicMember", component: () => import("@/pages/MusicMember.vue"), meta: { requiresAuth: true, requiresMusic: true } },
+  { path: "/music/rotation", name: "MusicRotation", component: () => import("@/pages/MusicRotation.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
+  { path: "/music/team", name: "MusicTeam", component: () => import("@/pages/MusicTeam.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresWorshipLeader: true } },
   { path: "/music/notify", name: "MusicNotify", component: () => import("@/pages/MusicNotify.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
   { path: "/music/registrations", name: "MusicRegistrations", component: () => import("@/pages/MusicRegistrations.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
-  { path: "/music/worship", name: "MusicWorship", component: () => import("@/pages/MusicWorship.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresWorshipLeader: true } },
-  { path: "/music/profile", name: "MusicProfile", component: () => import("@/pages/MusicProfile.vue"), meta: { requiresAuth: true, requiresMusic: true } },
+  // Older links
+  { path: "/music/worship", redirect: "/music/lineup" },
+  { path: "/music/roles", redirect: "/music/team" },
+  { path: "/music/unavail", redirect: "/music/team" },
   // Song library + practice views. Practice pages are full-screen (no chrome).
   { path: "/music/songs", name: "SongLibrary", component: () => import("@/pages/SongLibrary.vue"), meta: { requiresAuth: true, requiresMusic: true } },
   { path: "/music/songs/import", name: "SongImport", component: () => import("@/pages/SongImport.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresWorshipLeader: true } },

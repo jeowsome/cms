@@ -14,7 +14,9 @@
   "member_name",
   "conflict_acknowledged",
   "confirmed",
-  "confirmed_on"
+  "confirmed_on",
+  "auto_filled_from",
+  "auto_filled_from_name"
  ],
  "fields": [
   {
@@ -88,12 +90,25 @@
    "fieldtype": "Datetime",
    "label": "Confirmed On",
    "read_only": 1
+  },
+  {
+   "fieldname": "auto_filled_from",
+   "fieldtype": "Link",
+   "label": "Auto-filled from",
+   "options": "Church Member",
+   "read_only": 1
+  },
+  {
+   "fieldname": "auto_filled_from_name",
+   "fieldtype": "Data",
+   "label": "Auto-filled from (name)",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-04-23 12:00:00.000000",
+ "modified": "2026-12-17 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Church Management",
  "name": "Ministry Schedule Assignment",
