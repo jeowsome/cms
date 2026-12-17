@@ -6,7 +6,9 @@ const props = defineProps({
   setlist: { type: Object, default: null },
   songsText: { type: String, default: "" },
   compact: { type: Boolean, default: false },
+  canAdd: { type: Boolean, default: false }, // the viewer leads that Sunday
 });
+const emit = defineEmits(["add"]);
 
 const items = computed(() => props.setlist?.items || []);
 const legacy = computed(() => (props.songsText || "").split("\n").map((s) => s.trim()).filter(Boolean));
@@ -32,9 +34,17 @@ const href = (i) => ({ path: `/music/setlist/${encodeURIComponent(props.setlist.
     <ul v-if="legacy.length" class="mt-2 space-y-1 text-sm text-stone-700">
       <li v-for="(l, i) in legacy" :key="i" class="flex gap-2"><span class="text-stone-400">•</span>{{ l }}</li>
     </ul>
-    <p v-if="!items.length && !legacy.length" class="rounded-2xl bg-stone-50 px-3 py-3 text-[13px] text-stone-500 border border-dashed border-stone-200">
-      Songs aren't posted yet. The worship leader adds them from the song library.
-    </p>
+    <div
+      v-if="!items.length && !legacy.length"
+      class="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-stone-200 bg-stone-50 px-3 py-2.5"
+    >
+      <p class="text-[13px] text-stone-500">{{ canAdd ? "No songs picked yet." : "Songs aren't posted yet." }}</p>
+      <button
+        v-if="canAdd"
+        class="inline-flex min-h-[36px] shrink-0 items-center rounded-xl bg-white px-3 text-xs font-bold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-50"
+        @click="emit('add')"
+      >+ Add songs</button>
+    </div>
     <RouterLink
       v-if="items.length && !compact"
       :to="`/music/setlist/${encodeURIComponent(setlist.name)}`"
