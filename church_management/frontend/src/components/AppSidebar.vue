@@ -1,4 +1,5 @@
 <script setup>
+import ViewAsSheet from "@/components/ViewAsSheet.vue";
 import { ref, computed, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useSessionStore } from "@/stores/session";
@@ -84,7 +85,6 @@ const navItems = computed(() => {
   musicChildren.push({ label: "Song Library", to: "/music/songs" });
   musicChildren.push({ label: "Sign-ups", to: "/music/registrations" });
   musicChildren.push({ label: "Announce", to: "/music/notify" });
-  if (session.isAdmin) musicChildren.push({ label: "Role Assignments", to: "/music/roles" });
   items.push({ label: "Music Team", icon: "music", basePath: "/music", children: musicChildren });
 
   return items;
@@ -94,6 +94,7 @@ async function logout() { await session.logout(); router.replace("/login"); }
 
 // Groups open by themselves when one of their pages is shown
 const expanded = ref({});
+const viewAs = ref(false);
 watch(
   () => route.path,
   () => {
@@ -263,8 +264,11 @@ function toggle(label) {
     <!-- Account footer -->
     <div v-if="!collapsed" class="px-3 py-2 border-t border-gray-100 text-[11px] text-gray-500 truncate">
       <div class="font-semibold text-gray-700 truncate">{{ session.user }}</div>
+      <button v-if="session.user === 'Administrator'" class="mt-1 mr-3 text-gray-600 hover:underline font-semibold" @click="viewAs = true">View as…</button>
       <button @click="logout" class="mt-1 text-rose-700 hover:underline font-semibold">Sign out</button>
     </div>
+
+    <ViewAsSheet v-if="viewAs" @close="viewAs = false" />
 
     <!-- Collapse toggle -->
     <button

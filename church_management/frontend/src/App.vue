@@ -2,6 +2,7 @@
 import { RouterView, useRoute, useRouter } from "vue-router";
 import AppSidebar from "@/components/AppSidebar.vue";
 import BottomNav from "@/components/BottomNav.vue";
+import ViewAsBanner from "@/components/ViewAsBanner.vue";
 import { useWindowSize } from "@vueuse/core";
 import { computed, onMounted, ref } from "vue";
 import { useSessionStore } from "@/stores/session";
@@ -74,11 +75,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <div v-if="!showChrome" class="h-[100dvh] overflow-y-auto bg-[#f0eee9]">
+  <div class="flex h-[100dvh] flex-col">
+  <ViewAsBanner />
+  <div v-if="!showChrome" class="min-h-0 flex-1 overflow-y-auto bg-[#f0eee9]">
     <RouterView />
   </div>
 
-  <div v-else class="flex h-[100dvh] bg-gray-50 overflow-hidden">
+  <div v-else class="flex min-h-0 flex-1 bg-gray-50 overflow-hidden">
     <AppSidebar v-if="!isMobile" />
     <main class="flex-1 flex flex-col overflow-hidden">
       <div id="main-scroll-area" class="flex-1 overflow-y-auto" :class="isMobile ? 'pb-16' : ''">
@@ -86,6 +89,7 @@ onMounted(() => {
       </div>
     </main>
     <BottomNav v-if="isMobile" />
+  </div>
   </div>
 
   <!-- Mission approval notifications (donation admins) -->

@@ -60,9 +60,8 @@ const routes = [
   { path: "/music/team", name: "MusicTeam", component: () => import("@/pages/MusicTeam.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
   { path: "/music/notify", name: "MusicNotify", component: () => import("@/pages/MusicNotify.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
   { path: "/music/registrations", name: "MusicRegistrations", component: () => import("@/pages/MusicRegistrations.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
-  // Administrator only: who is Music Team Leader / Worship Leader
-  { path: "/music/roles", name: "MusicRoleAssignments", component: () => import("@/pages/MusicRoleAssignments.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresAdmin: true } },
-  // Older links
+  // Older links (leader roles are now set in Team & KPIs)
+  { path: "/music/roles", redirect: "/music/team" },
   { path: "/music/worship", redirect: "/music/lineup" },
   { path: "/music/unavail", redirect: "/music/team" },
   // Song library + practice views. Practice pages are full-screen (no chrome).

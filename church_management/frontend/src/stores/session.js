@@ -6,6 +6,8 @@ export const useSessionStore = defineStore("session", () => {
   const user = ref(null);
   const roles = ref([]);
   const churchMember = ref(null);
+  // Set when the Administrator is viewing the app as this account.
+  const impersonatedBy = ref(null);
   const tempPasswordPending = ref(false);
   const ready = ref(false);
 
@@ -53,8 +55,10 @@ export const useSessionStore = defineStore("session", () => {
   function applyWhoami(r) {
     user.value = r.user;
     roles.value = r.roles || [];
-    tempPasswordPending.value = !!r.temp_password_pending;
+    // The Administrator viewing as someone isn't made to change their password.
+    tempPasswordPending.value = !!r.temp_password_pending && !r.impersonated_by;
     churchMember.value = r.church_member || null;
+    impersonatedBy.value = r.impersonated_by || null;
     flags.value = {
       is_admin: !!r.is_admin,
       is_finance: !!r.is_finance,
@@ -75,6 +79,7 @@ export const useSessionStore = defineStore("session", () => {
     user.value = "Guest";
     roles.value = [];
     churchMember.value = null;
+    impersonatedBy.value = null;
     tempPasswordPending.value = false;
     flags.value = {
       is_admin: false,
@@ -143,7 +148,7 @@ export const useSessionStore = defineStore("session", () => {
   }
 
   return {
-    user, roles, churchMember, tempPasswordPending, ready, flags,
+    user, roles, churchMember, impersonatedBy, tempPasswordPending, ready, flags,
     isGuest, isAdmin, isFinance, isLeader, isWorshipLeader, isMusicMember,
     isMemberOnly, hasMusicAccess, hasFinanceAccess, hasDonationAccess, isDonationAdmin,
     isPastor, hasPlanningAccess, isPlanningAdmin,

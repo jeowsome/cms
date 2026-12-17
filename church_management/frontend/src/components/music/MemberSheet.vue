@@ -91,6 +91,20 @@ const remove = () => run("remove", async () => {
   emit("close");
 });
 
+// Leader roles: the Administrator grants them, only to members with a login.
+const LEAD_ROLES = [
+  { id: "Music Team Leader", field: "is_music_leader", hint: "Runs the whole team" },
+  { id: "Worship Leader", field: "is_worship_leader", hint: "Can lead worship and manage that lineup" },
+];
+const held = ref({ is_music_leader: !!props.m.is_music_leader, is_worship_leader: !!props.m.is_worship_leader });
+async function setLeadRole(r) {
+  const next = !held.value[r.field];
+  await run("lead" + r.id, async () => {
+    await call(API + "set_music_role", { member: props.m.name, role: r.id, enabled: next ? 1 : 0 });
+    held.value[r.field] = next;
+  }, next ? { title: `${props.m.full_name} is now a ${r.id}` } : { title: `${r.id} removed`, tone: "info" });
+}
+
 const ATT_LABEL = { present: "On time", late: "Late", no_show: "Missed", neglected: "Neglected" };
 const TABS = computed(() => [
   { id: "overview", label: "Overview" },
@@ -113,6 +127,49 @@ const TABS = computed(() => [
 
     <!-- Overview -->
     <div v-if="tab === 'overview'" class="space-y-4">
+      <div class="grid gap-2 sm:grid-cols-2">
+        <!-- Account -->
+        <div class="rounded-2xl p-3 ring-1" :class="m.has_account ? 'bg-emerald-50/70 ring-emerald-200' : 'bg-sky-50/70 ring-sky-200'">
+          <p class="flex items-center gap-1.5 text-xs font-bold" :class="m.has_account ? 'text-emerald-800' : 'text-sky-800'">
+            <span class="h-2 w-2 rounded-full" :class="m.has_account ? 'bg-emerald-500' : 'bg-sky-400'" />
+            {{ m.has_account ? "Has a login" : "No account yet" }}
+          </p>
+          <p class="mt-0.5 text-sm text-stone-700" :class="m.has_account ? 'truncate' : ''">{{ m.has_account ? m.user : "They can't sign in or get notifications yet." }}</p>
+          <button
+            v-if="!m.has_account && canEdit"
+            class="mt-1.5 text-xs font-bold text-sky-800 hover:underline"
+            @click="tab = 'account'"
+          >Invite them →</button>
+        </div>
+        <!-- Leadership -->
+        <div class="rounded-2xl bg-stone-50 p-3 ring-1 ring-stone-100">
+          <p class="text-xs font-bold text-stone-600">Leadership</p>
+          <div v-if="session.isAdmin" class="mt-1.5 space-y-1.5">
+            <button
+              v-for="r in LEAD_ROLES" :key="r.id"
+              role="switch"
+              :aria-checked="held[r.field]"
+              class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+              :disabled="!m.has_account || !!busy"
+              :title="m.has_account ? r.hint : 'Needs a login first'"
+              @click="setLeadRole(r)"
+            >
+              <span class="relative h-5 w-9 shrink-0 rounded-full transition" :class="held[r.field] ? 'bg-rose-700' : 'bg-stone-300'">
+                <span class="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all" :class="held[r.field] ? 'left-[18px]' : 'left-0.5'" />
+              </span>
+              <span class="min-w-0">
+                <span class="block text-sm font-semibold text-stone-900">{{ r.id }}</span>
+                <span class="block truncate text-[11px] text-stone-500">{{ r.hint }}</span>
+              </span>
+            </button>
+            <p v-if="!m.has_account" class="text-[11px] text-stone-500">Leader roles need a login first.</p>
+            <p v-else-if="held.is_worship_leader && !m.roles.includes('Worship Lead')" class="text-[11px] font-medium text-amber-700">Add Worship Lead in Roles so they can be scheduled to lead.</p>
+          </div>
+          <p v-else class="mt-1 text-sm text-stone-700">
+            {{ [held.is_music_leader && "Music Team Leader", held.is_worship_leader && "Worship Leader"].filter(Boolean).join(" · ") || "Team member" }}
+          </p>
+        </div>
+      </div>
       <div class="grid grid-cols-3 gap-2 sm:grid-cols-6">
         <div v-for="k in [
           { l: 'Reliability', v: m.reliability + '%', c: m.reliability >= 90 ? 'text-emerald-700' : m.reliability >= 75 ? 'text-amber-700' : 'text-rose-700' },

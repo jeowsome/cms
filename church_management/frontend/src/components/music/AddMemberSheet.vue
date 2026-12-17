@@ -59,10 +59,11 @@ function toggle(r) {
   if (i >= 0) {
     picked.value.splice(i, 1);
     if (preferred.value === r) preferred.value = null;
-  } else {
-    picked.value.push(r);
-    if (!preferred.value) preferred.value = r;
-  }
+  } else picked.value.push(r);
+}
+function star(r) {
+  if (!picked.value.includes(r)) picked.value.push(r);
+  preferred.value = preferred.value === r ? null : r;
 }
 
 async function save() {
@@ -129,15 +130,27 @@ async function save() {
       </div>
 
       <div>
-        <span class="mb-1.5 block text-xs font-semibold text-stone-600">Roles they play <span class="font-normal text-stone-400">· first pick becomes preferred (★)</span></span>
+        <span class="mb-1.5 block text-xs font-semibold text-stone-600">Roles they play <span class="font-normal text-stone-400">· click ★ to mark the preferred one</span></span>
         <div class="flex flex-wrap gap-2">
-          <button
+          <span
             v-for="r in roles" :key="r"
-            class="inline-flex items-center gap-1 rounded-full px-3.5 py-2 text-sm font-semibold ring-1 transition"
+            class="group inline-flex items-center rounded-full ring-1 transition"
             :class="picked.includes(r) ? 'bg-rose-700 text-white ring-rose-700' : 'bg-white text-stone-600 ring-stone-200 hover:ring-stone-300'"
-            @click="toggle(r)"
-            @dblclick="preferred = r"
-          ><span v-if="preferred === r">★</span>{{ r }}</button>
+          >
+            <button class="py-2 pl-3.5 pr-1.5 text-sm font-semibold" :aria-pressed="picked.includes(r)" @click="toggle(r)">{{ r }}</button>
+            <button
+              class="mr-1 flex h-7 w-7 items-center justify-center rounded-full transition"
+              :class="[
+                preferred === r ? 'text-amber-300' : picked.includes(r) ? 'text-white/60 hover:text-amber-200' : 'text-stone-300 hover:text-amber-500',
+                preferred === r ? '' : 'sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100',
+              ]"
+              :aria-label="preferred === r ? `${r} is preferred` : `Make ${r} the preferred role`"
+              :title="preferred === r ? 'Preferred role' : 'Make preferred'"
+              @click="star(r)"
+            >
+              <svg class="h-4 w-4" :fill="preferred === r ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" /></svg>
+            </button>
+          </span>
         </div>
       </div>
     </div>

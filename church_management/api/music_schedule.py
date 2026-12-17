@@ -1373,22 +1373,6 @@ GRANTABLE = ("Music Team Leader", "Worship Leader")
 
 
 @frappe.whitelist()
-def get_music_role_board():
-	"""Team members with a login and the leader roles they hold; plus those
-	who still need a login before they can be given a role."""
-	perms.require_admin()
-	roster = _roster()
-	return {
-		"members": [
-			{k: m[k] for k in ("name", "full_name", "user", "roles", "preferred_role",
-			                   "is_music_leader", "is_worship_leader", "since")}
-			for m in roster if m["has_account"]
-		],
-		"no_login": [{"name": m["name"], "full_name": m["full_name"]} for m in roster if not m["has_account"]],
-	}
-
-
-@frappe.whitelist()
 def set_music_role(member, role, enabled):
 	"""Grant or remove Music Team Leader / Worship Leader for a team member."""
 	perms.require_admin()

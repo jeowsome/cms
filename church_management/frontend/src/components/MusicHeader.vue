@@ -11,6 +11,7 @@ import NotificationsDrawer from "@/components/music/NotificationsDrawer.vue";
 import QuickAvailability from "@/components/music/QuickAvailability.vue";
 import MusicToasts from "@/components/music/MusicToasts.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
+import ViewAsSheet from "@/components/ViewAsSheet.vue";
 
 defineProps({
   title: { type: String, required: true },
@@ -22,6 +23,7 @@ const router = useRouter();
 const session = useSessionStore();
 const quickAvail = ref(false);
 const menuOpen = ref(false);
+const viewAs = ref(false);
 const menuRoot = ref(null);
 
 // Sections by permission: everyone has their schedule and the songs;
@@ -40,7 +42,6 @@ const tabs = computed(() => {
     t.push({ label: "Sign-ups", to: "/music/registrations" });
     t.push({ label: "Announce", to: "/music/notify" });
   }
-  if (session.isAdmin) t.push({ label: "Role assignments", to: "/music/roles" });
   return t;
 });
 
@@ -146,6 +147,16 @@ const roleLabel = computed(() => {
               <span class="text-xs text-stone-500">Quickly block dates you can't serve</span>
             </button>
           </div>
+          <div v-if="session.user === 'Administrator'" class="border-t border-stone-100 p-1.5">
+            <button
+              role="menuitem"
+              class="flex w-full flex-col rounded-xl px-3 py-2 text-left transition hover:bg-stone-100"
+              @click="menuOpen = false; viewAs = true"
+            >
+              <span class="text-sm font-semibold text-stone-800">View as someone…</span>
+              <span class="text-xs text-stone-500">See the app as another account and act for them</span>
+            </button>
+          </div>
           <div class="border-t border-stone-100 p-1.5">
             <button role="menuitem" class="w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-rose-700 hover:bg-rose-50" @click="signOut">Sign out</button>
           </div>
@@ -174,5 +185,6 @@ const roleLabel = computed(() => {
     :member="session.churchMember"
     @close="quickAvail = false"
   />
+  <ViewAsSheet v-if="viewAs" @close="viewAs = false" />
   <MusicToasts />
 </template>

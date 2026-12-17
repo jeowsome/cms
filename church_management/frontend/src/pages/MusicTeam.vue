@@ -54,7 +54,8 @@ const FILTERS = [
   { id: "late", label: "Late / missed", test: (m) => m.late + m.no_show + m.neglected > 0 },
   { id: "rest", label: "Needs rest", test: (m) => m.needs_rest },
   { id: "away", label: "Away now", test: (m) => m.on_leave },
-  { id: "nologin", label: "No login yet", test: (m) => !m.has_account },
+  { id: "leaders", label: "Leaders", test: (m) => m.is_music_leader || m.is_worship_leader },
+  { id: "nologin", label: "No account yet", test: (m) => !m.has_account },
 ];
 const counts = computed(() => Object.fromEntries(FILTERS.map((f) => [f.id, f.test ? members.value.filter(f.test).length : members.value.length])));
 const shown = computed(() => {
@@ -87,7 +88,7 @@ const relCls = (r) => (r >= 90 ? "bg-emerald-500" : r >= 75 ? "bg-amber-500" : "
         <div class="rounded-2xl bg-white p-4 ring-1 ring-stone-200/80">
           <p class="text-xs font-semibold text-stone-500">Team</p>
           <p class="mt-1 font-display text-2xl font-bold text-stone-900">{{ members.length }}</p>
-          <p class="text-xs text-stone-500">{{ counts.nologin }} without a login</p>
+          <p class="text-xs text-stone-500">{{ members.length - counts.nologin }} with a login · {{ counts.nologin }} without</p>
         </div>
         <div class="rounded-2xl bg-white p-4 ring-1 ring-stone-200/80">
           <div class="flex items-center justify-between">
@@ -137,14 +138,25 @@ const relCls = (r) => (r >= 90 ? "bg-emerald-500" : r >= 75 ? "bg-amber-500" : "
             <span class="min-w-0">
               <span class="flex flex-wrap items-center gap-1.5">
                 <span class="truncate text-sm font-bold text-stone-900">{{ m.full_name }}</span>
-                <span v-if="!m.has_account" class="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700 ring-1 ring-sky-200">No login</span>
+                <span v-if="m.is_music_leader" class="rounded-full bg-rose-700 px-2 py-0.5 text-[10px] font-bold text-white">Music Team Leader</span>
+                <span v-if="m.is_worship_leader" class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-amber-300">Worship Leader</span>
                 <span v-if="m.needs_rest" class="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200">Needs rest</span>
                 <span v-if="m.on_leave" class="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold text-stone-600">Away</span>
               </span>
               <span class="block truncate text-xs text-stone-500">
                 <template v-for="(r, i) in m.roles" :key="r"><span :class="r === m.preferred_role ? 'font-semibold text-rose-700' : ''">{{ r === m.preferred_role ? "★ " : "" }}{{ r }}</span>{{ i < m.roles.length - 1 ? " · " : "" }}</template>
               </span>
-              <span class="block text-[11px] text-stone-400">Since {{ tenure(m.since).since }} · {{ m.served_total }} served</span>
+              <span class="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-stone-400">
+                <span
+                  class="inline-flex items-center gap-1 font-semibold"
+                  :class="m.has_account ? 'text-emerald-700' : 'text-sky-700'"
+                  :title="m.has_account ? `Signs in as ${m.user}` : 'No account yet — invite them from their card'"
+                >
+                  <span class="h-1.5 w-1.5 rounded-full" :class="m.has_account ? 'bg-emerald-500' : 'bg-sky-400'" />
+                  {{ m.has_account ? "Has login" : "No account yet" }}
+                </span>
+                <span>Since {{ tenure(m.since).since }} · {{ m.served_total }} served</span>
+              </span>
             </span>
           </span>
           <span class="hidden items-center gap-2 lg:flex">

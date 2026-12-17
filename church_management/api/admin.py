@@ -237,3 +237,73 @@ def set_user_roles(user, roles):
 		"user": user,
 		"roles": sorted(r.role for r in user_doc.roles if r.role in MANAGED_ROLES),
 	}
+
+
+# ---------------------------------------------------------------------------
+# View as another account (Administrator only)
+# ---------------------------------------------------------------------------
+# Unlike Frappe's built-in impersonation, the person is not sent an alert. The
+# switch is still written to the Activity Log, and every change made while
+# viewing is recorded with `impersonated_by` in its version history.
+
+
+def _require_administrator():
+	if frappe.session.user != "Administrator":
+		frappe.throw("Only the Administrator can view as another account.", frappe.PermissionError)
+
+
+@frappe.whitelist()
+def list_viewable_users(search=None):
+	"""Enabled accounts the Administrator can switch to, with a short role summary."""
+	_require_administrator()
+	filters = [["enabled", "=", 1], ["name", "not in", ["Administrator", "Guest"]]]
+	or_filters = None
+	if search:
+		like = f"%{search.strip()}%"
+		or_filters = [["name", "like", like], ["full_name", "like", like]]
+	users = frappe.get_all(
+		"User", filters=filters, or_filters=or_filters,
+		fields=["name", "full_name", "user_type", "last_login"],
+		order_by="last_login desc", limit_page_length=40,
+	)
+	names = [u.name for u in users]
+	roles = {}
+	for r in frappe.get_all("Has Role", filters={"parent": ["in", names or ["-"]], "parenttype": "User"}, fields=["parent", "role"]):
+		roles.setdefault(r.parent, []).append(r.role)
+	shown = {"Music Team Leader", "Worship Leader", "Music Team Member", "Finance Team", "Pastor", "Donation Editor", "System Manager"}
+	members = dict(frappe.get_all("Church Member", filters={"email_address": ["in", names or ["-"]]}, fields=["email_address", "name"], as_list=True))
+	for u in users:
+		u["roles"] = sorted(set(roles.get(u.name, [])) & shown)
+		u["church_member"] = members.get(u.name)
+		u["last_login"] = str(u["last_login"]) if u.get("last_login") else None
+	return users
+
+
+@frappe.whitelist()
+def view_as(user):
+	"""Switch this browser session to `user`, without notifying them."""
+	_require_administrator()
+	if user in ("Administrator", "Guest") or not frappe.db.get_value("User", user, "enabled"):
+		frappe.throw("Pick an enabled account.")
+	frappe.get_doc({
+		"doctype": "Activity Log",
+		"user": user,
+		"status": "Success",
+		"subject": f"Administrator viewed the app as {user}",
+		"operation": "Impersonate",
+	}).insert(ignore_permissions=True, ignore_links=True)
+	frappe.local.login_manager.impersonate(user)
+	return {"ok": True, "user": user}
+
+
+@frappe.whitelist()
+def stop_viewing_as():
+	"""Return to the Administrator account from a 'view as' session."""
+	if frappe.session.data.get("impersonated_by") != "Administrator":
+		frappe.throw("This session isn't a 'view as' session.", frappe.PermissionError)
+	from frappe.sessions import delete_session
+
+	old_sid = frappe.session.sid
+	frappe.local.login_manager.login_as("Administrator")
+	delete_session(old_sid, reason="Stopped viewing as another account")
+	return {"ok": True}

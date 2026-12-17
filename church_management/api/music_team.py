@@ -949,6 +949,7 @@ def whoami():
 	# Linked church member, if any — useful for member-scoped views to avoid
 	# a separate round-trip.
 	out["church_member"] = perms.own_member(user) if user != "Guest" else None
+	out["impersonated_by"] = frappe.session.data.get("impersonated_by") if user != "Guest" else None
 	return out
 
 
