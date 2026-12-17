@@ -12,6 +12,7 @@ import { MAJOR_KEYS, MINOR_KEYS, diatonicChords, firstChord } from "@/utils/chor
 import MusicHeader from "@/components/MusicHeader.vue";
 import ChordChart from "@/components/songs/ChordChart.vue";
 import TagPicker from "@/components/songs/TagPicker.vue";
+import ChordPlacer from "@/components/songs/ChordPlacer.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -38,6 +39,9 @@ const textarea = ref(null);
 const customChord = ref("");
 const confirmDelete = ref(false);
 
+// "tap" = tap-to-place chord editor; "text" = raw ChordPro text (lyrics, sections).
+const editMode = ref("text");
+
 const SECTIONS = ["Intro", "Verse 1", "Verse 2", "Pre-Chorus", "Chorus", "Bridge", "Interlude", "Outro"];
 
 onMounted(async () => {
@@ -51,6 +55,7 @@ onMounted(async () => {
     const s = await call(store.API + "get_song", { name: route.params.name });
     form.value = { ...blank(), ...s, tags: (s.tags || []).map((t) => t.name) };
     saved.value = JSON.stringify(form.value);
+    if (form.value.chart.trim()) editMode.value = "tap";
     if (s.source_pdf && s.needs_review) rightPane.value = "pdf";
   } catch (e) {
     error.value = e.message || "Could not load this song.";
@@ -227,8 +232,20 @@ const label = "text-[10px] font-black uppercase tracking-widest text-ink-400";
 
         <!-- Chart -->
         <section>
-          <div class="flex items-center justify-between gap-3 mb-2">
-            <div :class="label">Lyrics &amp; chords</div>
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+            <div class="flex items-center gap-3">
+              <div :class="label">Lyrics &amp; chords</div>
+              <div class="flex rounded-lg bg-ink-100 p-0.5" role="tablist" aria-label="Editing mode">
+                <button type="button" role="tab" :aria-selected="editMode === 'tap'"
+                        class="px-3 py-1 text-xs font-bold rounded-md"
+                        :class="editMode === 'tap' ? 'bg-white text-rose-700 shadow-sm' : 'text-ink-500'"
+                        @click="editMode = 'tap'">Tap chords</button>
+                <button type="button" role="tab" :aria-selected="editMode === 'text'"
+                        class="px-3 py-1 text-xs font-bold rounded-md"
+                        :class="editMode === 'text' ? 'bg-white text-rose-700 shadow-sm' : 'text-ink-500'"
+                        @click="editMode = 'text'">Edit text</button>
+              </div>
+            </div>
             <div class="flex lg:hidden rounded-lg bg-ink-100 p-0.5">
               <button v-for="p in ['edit', 'preview', ...(form.source_pdf ? ['pdf'] : [])]" :key="p"
                       class="px-3 py-1 text-xs font-bold rounded-md capitalize"
@@ -239,7 +256,10 @@ const label = "text-[10px] font-black uppercase tracking-widest text-ink-400";
 
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <!-- Editor -->
-            <div :class="pane === 'edit' ? '' : 'hidden lg:block'">
+            <div v-if="editMode === 'tap'" :class="pane === 'edit' ? '' : 'hidden lg:block'">
+              <ChordPlacer v-model="form.chart" :song-key="paletteKey" />
+            </div>
+            <div v-else :class="pane === 'edit' ? '' : 'hidden lg:block'">
               <div class="flex flex-wrap items-center gap-1.5 mb-2">
                 <span class="text-[10px] font-bold text-ink-400 mr-1">Section</span>
                 <button v-for="s in SECTIONS" :key="s" type="button"
@@ -265,7 +285,7 @@ const label = "text-[10px] font-black uppercase tracking-widest text-ink-400";
               />
               <div class="mt-1.5 flex flex-wrap items-center justify-between gap-2">
                 <p class="text-[11px] text-ink-500">
-                  Put the cursor before a syllable and tap a chord. <code class="text-rose-700">[G]</code> = chord,
+                  Type or paste lyrics here; place chords in <b>Tap chords</b>.
                   <code class="text-rose-700">{c: Chorus}</code> = section label.
                 </p>
                 <button type="button" class="text-[11px] font-bold text-rose-700 hover:underline" @click="convertAll">Convert chords-above-lyrics</button>

@@ -204,3 +204,64 @@ export function lyricsOnly(chart) {
     .replace(/\[[^\]\n]*\]/g, "")
     .replace(/[ \t]+$/gm, "");
 }
+
+// --- Editing model (tap-to-place chord editor) -------------------------------
+
+/**
+ * Split a chart into editable rows. Lyric rows become plain text plus chords
+ * at character positions: "[G]Amazing [C]grace" → text "Amazing grace",
+ * chords [{pos:0,chord:"G"},{pos:8,chord:"C"}]. Directives and blank lines are
+ * kept verbatim so a round trip never changes them.
+ */
+export function chartToRows(chart) {
+  return (chart || "").replace(/\r/g, "").split("\n").map((raw) => {
+    if (!raw.trim()) return { type: "blank", raw: "" };
+    if (/^\s*\{[^}]*\}\s*$/.test(raw)) {
+      const m = /^\s*\{\s*([a-z_]+)\s*(?::\s*(.*?))?\s*\}\s*$/i.exec(raw);
+      return { type: "directive", raw, label: m?.[2] || m?.[1] || raw };
+    }
+    let text = "";
+    const chords = [];
+    const re = /\[([^\]\n]*)\]/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(raw))) {
+      text += raw.slice(last, m.index);
+      if (m[1].trim()) chords.push({ pos: text.length, chord: m[1].trim() });
+      last = re.lastIndex;
+    }
+    text += raw.slice(last);
+    // Trailing spaces only position chords; rowsToChart pads them back.
+    return { type: "line", text: text.replace(/\s+$/, ""), chords };
+  });
+}
+
+/** Inverse of chartToRows. Chords past the end of the text pad it with spaces. */
+export function rowsToChart(rows) {
+  return rows
+    .map((row) => {
+      if (row.type !== "line") return row.raw;
+      const chords = [...row.chords].sort((a, b) => a.pos - b.pos);
+      let text = row.text;
+      const end = chords.length ? chords[chords.length - 1].pos : 0;
+      if (text.length < end) text = text.padEnd(end, " ");
+      let out = "";
+      let cursor = 0;
+      for (const c of chords) {
+        out += text.slice(cursor, c.pos) + `[${c.chord}]`;
+        cursor = c.pos;
+      }
+      return (out + text.slice(cursor)).replace(/\s+$/, "");
+    })
+    .join("\n");
+}
+
+/** Every distinct chord used in a chart, in order of first use. */
+export function chordsInChart(chart) {
+  const seen = [];
+  for (const m of (chart || "").matchAll(/\[([^\]\n]+)\]/g)) {
+    const c = m[1].trim();
+    if (parseChord(c) && !seen.includes(c)) seen.push(c);
+  }
+  return seen;
+}
