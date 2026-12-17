@@ -19,7 +19,7 @@ const songCount = computed(() => (props.svc.setlist?.items?.length || 0) + (prop
 // Filled: burgundy for you, soft green when accepted, white while waiting.
 // Open slots stay neutral (light dashed) so they don't read as errors.
 const chipCls = (l) => {
-  if (l.is_me) return "bg-rose-700 text-white";
+  if (l.is_me) return "bg-[#A91038] text-white";
   if (!l.member) return "border border-dashed border-stone-300 bg-white";
   return l.status === "accepted"
     ? "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200"
@@ -30,7 +30,7 @@ const chipCls = (l) => {
 <template>
   <article
     class="overflow-hidden rounded-3xl bg-white shadow-[0_1px_2px_rgba(28,25,23,0.05)] ring-1 transition hover:shadow-md"
-    :class="svc.status === 'assigned' && !svc.is_past ? 'ring-amber-200/70' : 'ring-stone-200'"
+    :class="svc.status === 'assigned' && !svc.is_past ? 'ring-amber-200/70' : 'ring-[#E7E2D8]'"
   >
     <div class="space-y-4 p-4">
       <!-- Meta row: draft + when on the left, status on the right -->
@@ -56,7 +56,7 @@ const chipCls = (l) => {
           <h3 class="font-display text-lg font-bold leading-tight text-stone-900">{{ svc.service }} worship</h3>
           <p class="text-sm text-stone-500">{{ fmtTime(svc.time) }}</p>
           <div class="mt-2 flex flex-wrap items-center gap-1.5">
-            <span class="inline-flex items-center gap-1 rounded-full bg-rose-700 px-3 py-1 text-sm font-bold text-white shadow-sm shadow-rose-900/20">
+            <span class="inline-flex items-center gap-1 rounded-full bg-[#A91038] px-3 py-1 text-sm font-bold text-white shadow-sm shadow-rose-900/20">
               <svg v-if="svc.leading" class="h-3.5 w-3.5" fill="currentColor" viewBox="0 0 24 24" aria-label="You're leading"><path d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5L2.6 9.3l6.5-.9L12 2.5z" /></svg>
               {{ svc.role_label || svc.role }}
             </span>
@@ -88,7 +88,7 @@ const chipCls = (l) => {
         <div class="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
           <button
             v-if="svc.status === 'assigned'"
-            class="col-span-2 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60 sm:col-span-1"
+            class="col-span-2 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0E9F6E] px-4 text-sm font-bold text-white shadow-sm hover:brightness-95 disabled:opacity-60 sm:col-span-1"
             :disabled="busy"
             @click="emit('accept')"
           >

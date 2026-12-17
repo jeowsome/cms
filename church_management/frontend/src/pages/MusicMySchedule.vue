@@ -14,6 +14,7 @@ import DeclineSheet from "@/components/music/DeclineSheet.vue";
 import SwapSheet from "@/components/music/SwapSheet.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
 import SundaySheet from "@/components/music/SundaySheet.vue";
+import AcceptSheet from "@/components/music/AcceptSheet.vue";
 
 const API = "church_management.api.music_schedule.";
 const session = useSessionStore();
@@ -24,6 +25,8 @@ const declining = ref(null);
 const swapping = ref(null);
 const received = ref([]);
 const managing = ref(null); // { date, tab }
+const choosing = ref(false); // the "which slots to accept" sheet
+const filter = ref("all"); // all | waiting | leading
 const sent = ref([]);
 
 const member = computed(() => data.value?.member);
@@ -32,6 +35,15 @@ const services = computed(() => data.value?.services || []);
 const ledRecent = computed(() => data.value?.led_recent || []);
 const waiting = computed(() => services.value.filter((s) => s.status === "assigned"));
 const next = computed(() => services.value[0] || null);
+const leading = computed(() => services.value.filter((s) => s.leading));
+const shown = computed(() =>
+  filter.value === "waiting" ? waiting.value : filter.value === "leading" ? leading.value : services.value,
+);
+const FILTERS = computed(() => [
+  { id: "all", label: "All", n: services.value.length },
+  { id: "waiting", label: "Waiting", n: waiting.value.length },
+  { id: "leading", label: "Leading", n: leading.value.length },
+].filter((f) => f.id === "all" || f.n));
 const since = computed(() => tenure(member.value?.since));
 const firstName = computed(() => (member.value?.full_name || "").split(" ")[0]);
 
@@ -102,19 +114,17 @@ async function undo(s) {
   }
 }
 
-async function acceptAll() {
-  const list = [...waiting.value];
-  try {
-    // One call: the leaders get one alert per Sunday, not one per slot.
-    await call(API + "confirm_slots", { row_names: JSON.stringify(list.flatMap(rowsOf)) });
-    for (const s of list) {
-      s.status = "accepted";
-      (s.extras || []).forEach((x) => (x.status = "accepted"));
-    }
-    toast({ title: `Accepted ${list.length} slot${list.length > 1 ? "s" : ""}`, body: "Thank you for serving!" });
-  } catch (e) {
-    toastError(e);
+// One waiting slot: accept straight away (with Undo). Several: choose which.
+function rsvp() {
+  if (waiting.value.length === 1) accept(waiting.value[0]);
+  else choosing.value = true;
+}
+function accepted(list) {
+  for (const s of list) {
+    s.status = "accepted";
+    (s.extras || []).forEach((x) => (x.status = "accepted"));
   }
+  toast({ title: `Accepted ${list.length} slot${list.length > 1 ? "s" : ""}`, body: "Thank you for serving!" });
 }
 
 async function respondSwap(r, response) {
@@ -141,7 +151,7 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
 </script>
 
 <template>
-  <div class="min-h-full bg-[#f5f2ed]">
+  <div class="min-h-full bg-[#F7F5F0]">
     <MusicHeader title="My schedule" :subtitle="member ? `${services.length} upcoming slot${services.length === 1 ? '' : 's'}` : ''" />
 
     <!-- Loading -->
@@ -161,45 +171,69 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
       </div>
     </div>
 
-    <div v-else class="mx-auto max-w-5xl space-y-5 p-4 md:p-6">
+    <div v-else class="mx-auto max-w-5xl space-y-4 p-4 pb-24 md:space-y-5 md:p-6">
       <!-- Hero -->
-      <section class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-rose-700 via-rose-800 to-[#3b0716] p-5 text-white shadow-lg shadow-rose-900/20 md:p-7">
-        <div class="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10" />
-        <div class="pointer-events-none absolute -bottom-20 right-24 h-40 w-40 rounded-full bg-white/5" />
-        <div class="relative flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-          <div class="min-w-0">
+      <section class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#A91038] via-[#8a0d2e] to-[#3b0716] p-4 text-white shadow-lg shadow-rose-900/20 md:p-6">
+        <div class="pointer-events-none absolute -right-14 -top-14 h-44 w-44 rounded-full bg-white/10" />
+        <div class="relative">
+          <div class="flex items-center justify-between gap-2">
             <p class="text-sm font-medium text-rose-100">Hi {{ firstName }},</p>
-            <template v-if="next">
-              <p class="mt-3 text-[11px] font-bold uppercase tracking-[0.16em] text-rose-200">Next up · {{ relDays(next.date) }}</p>
-              <p class="mt-1 font-display text-[26px] font-extrabold leading-tight sm:text-3xl md:text-4xl">{{ fmtDate(next.date, { weekday: "long", month: "long", day: "numeric" }) }}</p>
-              <p class="mt-1 text-rose-100">{{ next.service }} worship · {{ fmtTime(next.time) }} · <span class="font-bold text-white">{{ next.role }}</span></p>
-              <p v-if="next.practice_datetime" class="mt-1 text-sm text-rose-200">Practice {{ fmtPractice(next.practice_datetime) }}<template v-if="next.practice_location"> · {{ next.practice_location }}</template></p>
-            </template>
-            <template v-else>
-              <p class="mt-3 font-display text-2xl font-bold">No upcoming slots</p>
-              <p class="mt-1 text-sm text-rose-100">Enjoy the rest — keep your availability up to date so the next rotation fits you.</p>
-            </template>
+            <span v-if="next" class="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-white ring-1 ring-white/20">
+              Next up · {{ relDays(next.date) }}
+            </span>
           </div>
-          <div v-if="waiting.length" class="shrink-0 rounded-2xl bg-white/10 p-4 ring-1 ring-white/20 backdrop-blur">
-            <p class="text-sm font-semibold">{{ waiting.length }} slot{{ waiting.length > 1 ? "s" : "" }} waiting for your answer</p>
-            <button class="mt-2 w-full rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-rose-800 hover:bg-rose-50" @click="acceptAll">Accept all</button>
+          <template v-if="next">
+            <p class="mt-2 font-display text-[26px] font-extrabold leading-tight md:text-4xl">{{ fmtDate(next.date, { weekday: "long", month: "long", day: "numeric" }) }}</p>
+            <p class="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-rose-100">
+              <span>{{ next.service }} worship</span>
+              <span><span class="opacity-60">· </span>{{ fmtTime(next.time) }}</span>
+              <span class="inline-flex items-center gap-1 font-bold text-white">
+                <span class="font-normal text-rose-100 opacity-60">·</span>
+                <svg v-if="next.leading" class="h-3.5 w-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5L2.6 9.3l6.5-.9L12 2.5z" /></svg>
+                {{ next.role_label || next.role }}
+              </span>
+            </p>
+            <p v-if="next.practice_datetime" class="mt-1.5 flex items-center gap-1.5 text-[13px] text-rose-200">
+              <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
+              <span>Practice {{ fmtPractice(next.practice_datetime) }}<template v-if="next.practice_location"> · {{ next.practice_location }}</template></span>
+            </p>
+          </template>
+          <template v-else>
+            <p class="mt-2 font-display text-2xl font-bold">No upcoming slots</p>
+            <p class="mt-1 text-sm text-rose-100">Enjoy the rest — keep your availability up to date so the next rotation fits you.</p>
+          </template>
+
+          <div v-if="services.length" class="mt-3 flex min-h-[48px] items-center justify-between gap-3 rounded-2xl bg-black/20 px-3 py-2 ring-1 ring-white/10">
+            <template v-if="waiting.length">
+              <span class="flex min-w-0 items-center gap-2 text-[13px] font-semibold">
+                <span class="h-2 w-2 shrink-0 rounded-full bg-[#F59E0B]" />
+                <span class="truncate">{{ waiting.length }} slot{{ waiting.length > 1 ? "s" : "" }} awaiting RSVP</span>
+              </span>
+              <button class="min-h-[36px] shrink-0 whitespace-nowrap rounded-full bg-white px-4 text-sm font-bold text-[#A91038] hover:bg-rose-50" @click="rsvp">
+                {{ waiting.length === 1 ? "Accept" : "Review" }}
+              </button>
+            </template>
+            <span v-else class="flex items-center gap-2 text-sm font-semibold">
+              <svg class="h-4 w-4 text-emerald-300" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
+              All caught up
+            </span>
           </div>
         </div>
       </section>
 
       <!-- Stats -->
-      <section class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div class="rounded-2xl bg-white p-4 ring-1 ring-stone-200/80">
+      <section class="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <div class="min-h-[84px] rounded-2xl border border-[#E7E2D8] bg-white p-3">
           <p class="text-xs font-semibold text-stone-500">Serving since</p>
-          <p class="mt-1 font-display text-xl font-bold text-stone-900">{{ since.since }}</p>
+          <p class="mt-0.5 font-display text-lg font-bold text-stone-900">{{ since.since }}</p>
           <p class="text-xs text-stone-500">{{ since.length }} · {{ stats.served_total || 0 }} services</p>
         </div>
-        <div class="rounded-2xl bg-white p-4 ring-1 ring-stone-200/80">
+        <div class="min-h-[84px] rounded-2xl border border-[#E7E2D8] bg-white p-3">
           <p class="text-xs font-semibold text-stone-500">Upcoming slots</p>
-          <p class="mt-1 font-display text-xl font-bold text-stone-900">{{ services.length }}</p>
-          <p class="text-xs" :class="waiting.length ? 'font-semibold text-amber-700' : 'text-stone-500'">{{ waiting.length ? `${waiting.length} waiting` : "All accepted" }}</p>
+          <p class="mt-0.5 font-display text-lg font-bold text-stone-900">{{ services.length }}</p>
+          <p class="text-xs font-semibold" :class="waiting.length ? 'text-[#D97706]' : 'text-[#0E9F6E]'">{{ waiting.length ? `${waiting.length} waiting` : "All confirmed" }}</p>
         </div>
-        <div class="rounded-2xl bg-white p-4 ring-1 ring-stone-200/80">
+        <div class="min-h-[84px] rounded-2xl border border-[#E7E2D8] bg-white p-3">
           <div class="flex items-center justify-between">
             <p class="text-xs font-semibold text-stone-500">Reliability</p>
             <InfoTip title="How reliability works" align="right">
@@ -208,10 +242,10 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
               <p>Declining early is always better than not showing up.</p>
             </InfoTip>
           </div>
-          <p class="mt-1 font-display text-xl font-bold" :class="stats.reliability >= 90 ? 'text-emerald-700' : stats.reliability >= 75 ? 'text-amber-700' : 'text-rose-700'">{{ stats.reliability ?? "—" }}%</p>
-          <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-stone-100"><div class="h-full rounded-full bg-emerald-500" :style="{ width: (stats.reliability || 0) + '%' }" /></div>
+          <p class="mt-0.5 font-display text-lg font-bold" :class="stats.reliability >= 90 ? 'text-[#0E9F6E]' : stats.reliability >= 75 ? 'text-[#D97706]' : 'text-[#A91038]'">{{ stats.reliability ?? "—" }}%</p>
+          <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-stone-100"><div class="h-full rounded-full bg-[#0E9F6E]" :style="{ width: (stats.reliability || 0) + '%' }" /></div>
         </div>
-        <div class="rounded-2xl p-4 ring-1" :class="restTone === 'amber' ? 'bg-amber-50 ring-amber-200' : 'bg-white ring-stone-200/80'">
+        <div class="min-h-[84px] rounded-2xl border p-3" :class="restTone === 'amber' ? 'border-amber-200 bg-amber-50' : 'border-[#E7E2D8] bg-white'">
           <div class="flex items-center justify-between">
             <p class="text-xs font-semibold text-stone-500">Rest status</p>
             <InfoTip title="Needs rest" align="right">
@@ -219,11 +253,11 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
               <p>Auto-assign picks rested teammates first, so flagged members get a break.</p>
             </InfoTip>
           </div>
-          <p class="mt-1 flex items-center gap-2 font-display text-xl font-bold" :class="restTone === 'amber' ? 'text-amber-800' : 'text-emerald-700'">
-            <span class="h-2.5 w-2.5 rounded-full" :class="restTone === 'amber' ? 'animate-pulse bg-amber-500' : 'bg-emerald-500'" />
+          <p class="mt-0.5 flex items-center gap-1.5 font-display text-lg font-bold" :class="restTone === 'amber' ? 'text-amber-800' : 'text-[#0E9F6E]'">
+            <span class="h-2 w-2 rounded-full" :class="restTone === 'amber' ? 'animate-pulse bg-[#D97706]' : 'bg-[#0E9F6E]'" />
             {{ stats.needs_rest ? "Needs rest" : "Fresh" }}
           </p>
-          <RouterLink to="/music/rhythm" class="text-xs font-semibold text-stone-500 hover:text-rose-700">{{ stats.streak || 0 }} in a row · see rhythm →</RouterLink>
+          <RouterLink to="/music/rhythm" class="text-xs font-semibold text-stone-500 hover:text-[#A91038]">{{ stats.streak || 0 }} in a row · rhythm →</RouterLink>
         </div>
       </section>
 
@@ -248,9 +282,21 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
       </section>
 
       <!-- Services -->
-      <section class="space-y-4">
+      <section class="space-y-3">
+        <div v-if="services.length" class="flex items-center justify-between gap-2 pt-1">
+          <h2 class="shrink-0 text-[11px] font-bold uppercase tracking-[0.14em] text-stone-500">Upcoming schedule</h2>
+          <div class="-mr-4 flex gap-1.5 overflow-x-auto pr-4 scrollbar-hide md:mr-0 md:pr-0" role="tablist" aria-label="Filter slots">
+            <button
+              v-for="f in FILTERS" :key="f.id" role="tab"
+              :aria-selected="filter === f.id"
+              class="min-h-[32px] shrink-0 whitespace-nowrap rounded-full px-3 text-xs font-semibold transition"
+              :class="filter === f.id ? 'bg-stone-900 text-white' : 'bg-white text-stone-600 ring-1 ring-[#E7E2D8] hover:ring-stone-300'"
+              @click="filter = f.id"
+            >{{ f.label }} ({{ f.n }})</button>
+          </div>
+        </div>
         <MemberServiceCard
-          v-for="(s, i) in services"
+          v-for="(s, i) in shown"
           :key="s.row_name"
           :svc="s"
           :featured="i === 0"
@@ -262,6 +308,7 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
           @manage="(tab) => (managing = { date: s.date, tab })"
           @decline-extra="(x) => (declining = { row_name: x.row_name, date: s.date, service: s.service, time: s.time, role: x.role, extra: true })"
         />
+        <p v-if="services.length && !shown.length" class="rounded-2xl border border-dashed border-[#E7E2D8] p-6 text-center text-sm text-stone-500">Nothing here — try All.</p>
         <div v-if="!services.length" class="rounded-3xl border-2 border-dashed border-stone-300 p-10 text-center">
           <p class="font-semibold text-stone-700">Nothing scheduled yet</p>
           <p class="mt-1 text-sm text-stone-500">When the leaders release the next rotation, your slots appear here and you'll get a notification.</p>
@@ -283,6 +330,7 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
       </section>
     </div>
 
+    <AcceptSheet v-if="choosing" :services="waiting" @close="choosing = false" @done="accepted" />
     <SundaySheet v-if="managing" :date="managing.date" :tab="managing.tab" @close="managing = null; load()" />
     <DeclineSheet v-if="declining" :item="declining" @close="declining = null" @done="load" @swap="swapping = declining" />
     <SwapSheet v-if="swapping && member" :item="swapping" :member="member.name" @close="swapping = null" @done="load" />
