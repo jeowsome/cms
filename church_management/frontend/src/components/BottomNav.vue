@@ -55,8 +55,8 @@ const navItems = computed(() => {
     items.push({ label: "Calendar", to: "/calendar", icon: "calendar" });
   }
   if (session.hasMusicAccess) {
-    if (session.isWorshipLeader) items.push({ label: "Lineups", to: "/music/lineup", icon: "music" });
-    items.push({ label: "My slots", to: "/music/me", icon: "calendar" });
+    if (session.isLeader) items.push({ label: "Lineups", to: "/music/lineup", icon: "music" });
+    if (!session.isLeader || session.churchMember) items.push({ label: "My slots", to: "/music/me", icon: "calendar" });
     items.push({ label: "Songs", to: "/music/songs", icon: "songs" });
   }
   return items;

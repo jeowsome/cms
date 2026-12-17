@@ -133,8 +133,8 @@ export const useSessionStore = defineStore("session", () => {
     // music leader → registrations queue ; member-only → personal profile ;
     // finance-only → disbursements.
     if (flags.value.is_admin) return "/music/lineup";
-    if (flags.value.is_worship_leader) return "/music/lineup";
     if (flags.value.is_music_leader) return "/music/lineup";
+    if (flags.value.is_worship_leader) return "/music/me";
     if (flags.value.is_music_member) return "/music/me";
     if (flags.value.is_finance) return "/disbursements";
     if (flags.value.has_donation_access) return "/donations";

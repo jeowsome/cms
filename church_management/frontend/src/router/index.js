@@ -53,10 +53,11 @@ const routes = [
   { path: "/music/availability", name: "MusicAvailability", component: () => import("@/pages/MusicAvailability.vue"), meta: { requiresAuth: true, requiresMusic: true } },
   { path: "/music/rhythm", name: "MusicRhythm", component: () => import("@/pages/MusicRhythm.vue"), meta: { requiresAuth: true, requiresMusic: true } },
   { path: "/music/profile", name: "MusicProfile", component: () => import("@/pages/MusicProfile.vue"), meta: { requiresAuth: true, requiresMusic: true } },
-  // Leader workspace
-  { path: "/music/lineup", name: "MusicLineup", component: () => import("@/pages/MusicLineup.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresWorshipLeader: true } },
+  // Music Team Leader / Admin: the whole team. (A service's worship leader manages
+  // their own lineup from My schedule.)
+  { path: "/music/lineup", name: "MusicLineup", component: () => import("@/pages/MusicLineup.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
   { path: "/music/rotation", name: "MusicRotation", component: () => import("@/pages/MusicRotation.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
-  { path: "/music/team", name: "MusicTeam", component: () => import("@/pages/MusicTeam.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresWorshipLeader: true } },
+  { path: "/music/team", name: "MusicTeam", component: () => import("@/pages/MusicTeam.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
   { path: "/music/notify", name: "MusicNotify", component: () => import("@/pages/MusicNotify.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
   { path: "/music/registrations", name: "MusicRegistrations", component: () => import("@/pages/MusicRegistrations.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
   // Older links

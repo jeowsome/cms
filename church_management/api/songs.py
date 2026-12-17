@@ -403,14 +403,14 @@ def setlists_for_dates(dates):
 			"original_key": it.original_key or "", "language": it.language, "notes": it.notes or "",
 			"section": it.section or "",
 		})
-	leader = perms.is_worship_leader()
+	leader = perms.is_music_leader()
 	return {
 		str(s.service_date): {
 			"name": s.name,
 			"title": s.title or "",
 			"items": by_parent.get(s.name, []),
 			"share_enabled": s.share_enabled,
-			"share_url": _share_url("setlist", s.share_token) if (s.share_enabled and leader) else "",
+			"share_url": _share_url("setlist", s.share_token) if (s.share_enabled and (leader or perms.leads_service(s.service_date))) else "",
 		}
 		for s in lists
 	}
@@ -418,9 +418,10 @@ def setlists_for_dates(dates):
 
 @frappe.whitelist()
 def save_setlist(service_date, items, title=None):
-	"""Replace the songs of the setlist for `service_date` (creating it)."""
-	perms.require_worship_leader()
+	"""Replace the songs of the setlist for `service_date` (creating it).
+	The worship leader of either service that day, or a Music Team Leader."""
 	service_date = str(getdate(service_date))
+	perms.require_lead_or_leader(service_date)
 	items = _parse(items, [])
 	name = frappe.db.get_value("Worship Setlist", {"service_date": service_date})
 	doc = frappe.get_doc("Worship Setlist", name) if name else frappe.new_doc("Worship Setlist")
@@ -444,8 +445,8 @@ def save_setlist(service_date, items, title=None):
 
 @frappe.whitelist()
 def set_setlist_share(service_date, enabled):
-	perms.require_worship_leader()
 	service_date = str(getdate(service_date))
+	perms.require_lead_or_leader(service_date)
 	name = frappe.db.get_value("Worship Setlist", {"service_date": service_date})
 	if not name:
 		frappe.throw(_("Add songs to this setlist first."))

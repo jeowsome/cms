@@ -173,6 +173,42 @@ def require_worship_leader():
 		frappe.throw("Only Worship Leader can perform this action.", frappe.PermissionError)
 
 
+LEAD_ROLE = "Worship Lead"
+
+
+def own_member(user=None):
+	"""The Church Member linked to a login (by email), or None."""
+	user = user or frappe.session.user
+	if user == "Guest":
+		return None
+	return frappe.db.get_value("Church Member", {"email_address": user}, "name")
+
+
+def leads_service(sunday_date, service_time=None, user=None):
+	"""True when the user's member is assigned as Worship Lead on that date
+	(and that service, when given) — they lead that lineup."""
+	member = own_member(user)
+	if not member or not sunday_date:
+		return False
+	filters = {"sunday_date": sunday_date, "music_role": LEAD_ROLE, "member": member}
+	if service_time:
+		filters["service_time"] = "Evening" if str(service_time).lower() in ("pm", "evening") else "Morning"
+	return bool(frappe.db.exists("Ministry Schedule Assignment", filters))
+
+
+def can_lead(sunday_date, service_time=None, user=None):
+	"""Music Team Leader / Admin on any service, or the worship leader of this one."""
+	return is_music_leader(user) or leads_service(sunday_date, service_time, user)
+
+
+def require_lead_or_leader(sunday_date, service_time=None):
+	if not can_lead(sunday_date, service_time):
+		frappe.throw(
+			"Only the worship leader of this service or a Music Team Leader can do this.",
+			frappe.PermissionError,
+		)
+
+
 def is_pastor(user=None):
 	return bool(_roles(user) & PASTOR_ROLES)
 

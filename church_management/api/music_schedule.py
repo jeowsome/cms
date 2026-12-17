@@ -561,8 +561,8 @@ def _fmt_date(d):
 
 @frappe.whitelist()
 def get_board(month, year):
-	"""A month of services with every slot, setlist and member stats for the leader."""
-	perms.require_worship_leader()
+	"""A month of services with every slot, setlist and member stats (Music Team Leader / Admin)."""
+	perms.require_music_leader()
 	year = int(year)
 	mnum = _month_num(month)
 	sundays = _sundays(year, mnum)
@@ -674,7 +674,7 @@ def get_board(month, year):
 @frappe.whitelist()
 def slot_candidates(sunday_date, service_time, music_role):
 	"""Ranked members for one slot (Assign modal)."""
-	perms.require_worship_leader()
+	perms.require_lead_or_leader(sunday_date, service_time)
 	d = getdate(sunday_date)
 	occ = (d, _svc(service_time))
 	ctx = Ctx(d, d)
@@ -691,10 +691,14 @@ def slot_candidates(sunday_date, service_time, music_role):
 
 @frappe.whitelist()
 def assign_slot(sunday_date, service_time, music_role, member=None):
-	"""Set or clear one slot (leader)."""
-	perms.require_worship_leader()
+	"""Set or clear one slot. Music Team Leader / Admin on any service; the
+	service's worship leader on their own lineup (not the Worship Lead slot)."""
 	d = getdate(sunday_date)
 	svc = _svc(service_time)
+	if not perms.is_music_leader():
+		perms.require_lead_or_leader(d, svc)
+		if music_role == perms.LEAD_ROLE:
+			frappe.throw("Only a Music Team Leader can change who leads worship.", frappe.PermissionError)
 	doc = _ensure_schedule(MONTHS[d.month - 1], d.year)
 	row = _find_row(doc, d, svc, music_role)
 	previous = row.member if row else None
@@ -784,7 +788,7 @@ def _auto_assign(month, year, only=None, overwrite=False):
 
 @frappe.whitelist()
 def auto_assign(month, year, sunday_date=None, service_time=None):
-	perms.require_worship_leader()
+	perms.require_music_leader()
 	only = (getdate(sunday_date), _svc(service_time)) if sunday_date else None
 	doc, fills = _auto_assign(month, int(year), only=only)
 	if doc.status == "Published" and fills:
@@ -874,7 +878,7 @@ def _row(row_name):
 
 
 def _require_self_or_leader(member):
-	if perms.is_worship_leader():
+	if perms.is_music_leader():
 		return
 	own = frappe.db.get_value("Church Member", {"email_address": frappe.session.user}, "name")
 	if not own or own != member:
@@ -966,7 +970,7 @@ def get_my_dashboard(member=None):
 	"""Everything for My Schedule: stats, upcoming services with lineup and setlist."""
 	perms.require_music_access()
 	own = _own_member()
-	if member and member != own and not perms.is_worship_leader():
+	if member and member != own and not perms.is_music_leader():
 		frappe.throw("Not permitted.", frappe.PermissionError)
 	member = member or own
 	if not member:
@@ -984,7 +988,13 @@ def get_my_dashboard(member=None):
 		[r for r in ctx.rows if r.member == member and r.sunday_date >= today],
 		key=lambda r: (r.sunday_date, SERVICES.index(r.service_time)),
 	)
-	dates = sorted({str(r.sunday_date) for r in mine})
+	# Services this member led in the last three weeks: they log attendance there.
+	led_recent = sorted(
+		[r for r in ctx.rows if r.member == member and r.music_role == perms.LEAD_ROLE
+		 and add_days(today, -21) <= r.sunday_date < today],
+		key=lambda r: (r.sunday_date, SERVICES.index(r.service_time)), reverse=True,
+	)
+	dates = sorted({str(r.sunday_date) for r in mine + led_recent})
 	from church_management.api.songs import setlists_for_dates
 
 	setlists = setlists_for_dates(dates)
@@ -997,26 +1007,31 @@ def get_my_dashboard(member=None):
 		):
 			info[str(s.sunday_date)] = s
 	status_by_sched = dict(frappe.get_all(
-		"Ministry Schedule", filters={"name": ["in", list({r.parent for r in mine}) or ["-"]]},
+		"Ministry Schedule", filters={"name": ["in", list({r.parent for r in mine + led_recent}) or ["-"]]},
 		fields=["name", "status"], as_list=True,
 	))
 	settings = ctx.settings
-	services = []
-	for r in mine:
+	# Dates where this member leads either service: they can change that day's songs.
+	lead_dates = {str(r.sunday_date) for r in ctx.rows if r.member == member and r.music_role == perms.LEAD_ROLE}
+
+	def card(r):
 		occ = (r.sunday_date, r.service_time)
 		si = info.get(str(r.sunday_date)) or {}
+		leading = r.music_role == perms.LEAD_ROLE
 		lineup = []
 		here = ctx.slots.get(occ, {})
 		for role in list(settings["roles"][r.service_time]) + [x for x in here if x not in settings["roles"][r.service_time]]:
 			x = here.get(role)
+			lg = ctx.logs.get((x.member, r.sunday_date, r.service_time)) if x and x.member else None
 			lineup.append({
 				"role": role,
 				"member": x.member if x else None,
 				"member_name": ctx.name_of(x.member, x.member_name) if x else None,
 				"status": ("accepted" if x.confirmed else "assigned") if x and x.member else "open",
 				"is_me": bool(x and x.member == member),
+				"attendance": lg.outcome if (lg and leading) else None,
 			})
-		services.append({
+		return {
 			"row_name": r.name,
 			"date": str(r.sunday_date),
 			"date_label": _fmt_date(r.sunday_date),
@@ -1034,7 +1049,13 @@ def get_my_dashboard(member=None):
 			"songs_text": si.get("songs") or "",
 			"setlist": setlists.get(str(r.sunday_date)),
 			"lineup": lineup,
-		})
+			"leading": leading,
+			"can_plan": str(r.sunday_date) in lead_dates,
+			"is_past": r.sunday_date < today,
+		}
+
+	services = [card(r) for r in mine]
+	led = [card(r) for r in led_recent]
 
 	team = []
 	for m in ctx.members:
@@ -1052,6 +1073,7 @@ def get_my_dashboard(member=None):
 		"stats": stats,
 		"threshold": ctx.threshold,
 		"services": services,
+		"led_recent": led,
 		"team": team,
 		"unavailability": unav,
 		"all_roles": settings["all_roles"],
@@ -1065,7 +1087,7 @@ def get_my_dashboard(member=None):
 
 @frappe.whitelist()
 def get_team_kpis():
-	perms.require_worship_leader()
+	perms.require_music_leader()
 	today = getdate()
 	ctx = Ctx(today, today)
 	nxt = today if today.weekday() == 6 else today + timedelta(days=(6 - today.weekday()))
@@ -1089,7 +1111,7 @@ def get_team_kpis():
 
 @frappe.whitelist()
 def log_attendance(member, sunday_date, service_time, outcome, notes="", music_role=None):
-	perms.require_worship_leader()
+	perms.require_lead_or_leader(sunday_date, service_time)
 	if outcome not in OUTCOMES:
 		frappe.throw("Unknown outcome.")
 	d = getdate(sunday_date)
@@ -1110,7 +1132,7 @@ def log_attendance(member, sunday_date, service_time, outcome, notes="", music_r
 
 @frappe.whitelist()
 def clear_attendance(member, sunday_date, service_time):
-	perms.require_worship_leader()
+	perms.require_lead_or_leader(sunday_date, service_time)
 	name = frappe.db.get_value("Music Attendance Log", {"member": member, "sunday_date": getdate(sunday_date), "service_time": _svc(service_time)})
 	if name:
 		frappe.delete_doc("Music Attendance Log", name, ignore_permissions=True)

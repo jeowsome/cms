@@ -59,8 +59,9 @@ const navItems = computed(() => {
   // Music Team area — only for users with at least one music role (or admin).
   if (!session.hasMusicAccess) return items;
 
-  // Member-only nav: their own schedule, availability and the songs.
-  if (session.isMemberOnly) {
+  // Members (and worship leaders, who manage the lineups they lead from My
+  // Schedule): their own schedule, availability and the songs.
+  if (!session.isLeader) {
     items.push({
       label: "Music Team", icon: "music", basePath: "/music",
       children: [
@@ -74,15 +75,15 @@ const navItems = computed(() => {
     return items;
   }
 
-  // Leaders: lineup tools first, then their own schedule. Each link is shown
-  // only to roles that can use it (mirrors router meta).
+  // Music Team Leader / Admin: the whole team, plus their own schedule when
+  // they are on the rotation.
   const musicChildren = [{ label: "Lineups", to: "/music/lineup" }];
-  if (session.isLeader) musicChildren.push({ label: "Rotation", to: "/music/rotation" });
+  if (session.churchMember) musicChildren.push({ label: "My Schedule", to: "/music/me" });
   musicChildren.push({ label: "Team & KPIs", to: "/music/team" });
+  musicChildren.push({ label: "Rotation", to: "/music/rotation" });
   musicChildren.push({ label: "Song Library", to: "/music/songs" });
-  if (session.isLeader) musicChildren.push({ label: "Sign-ups", to: "/music/registrations" });
-  if (session.isLeader) musicChildren.push({ label: "Announce", to: "/music/notify" });
-  musicChildren.push({ label: "My Schedule", to: "/music/me" });
+  musicChildren.push({ label: "Sign-ups", to: "/music/registrations" });
+  musicChildren.push({ label: "Announce", to: "/music/notify" });
   items.push({ label: "Music Team", icon: "music", basePath: "/music", children: musicChildren });
 
   return items;

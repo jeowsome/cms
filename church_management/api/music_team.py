@@ -155,8 +155,8 @@ def get_lineup(month, year):
 @frappe.whitelist()
 def set_assignment(month, year, sunday_date, service_time, music_role, member, member_name=None):
 	"""Create or update one music-team assignment row. Pass empty member to clear."""
-	# Worship Leader can rearrange the lineup; Music Team Leader and Admin pass through.
-	perms.require_worship_leader()
+	# Whole-lineup edits are for Music Team Leader / Admin (leads use music_schedule.assign_slot).
+	perms.require_music_leader()
 	year = int(year)
 	sched_name = frappe.db.get_value(
 		"Ministry Schedule", {"month": month, "year": year}, "name"
@@ -257,7 +257,7 @@ def create_unavailability(member, from_date, to_date, kind="vacation", reason=""
 	doc.to_date = to_date
 	doc.kind = kind
 	doc.reason = reason
-	doc.insert()
+	doc.insert(ignore_permissions=True)  # access is checked above (self or leader)
 	_emit("unavailability_added", {"name": doc.name, "member": member})
 	return {"ok": True, "name": doc.name}
 
@@ -266,7 +266,7 @@ def create_unavailability(member, from_date, to_date, kind="vacation", reason=""
 def delete_unavailability(name):
 	owner_member = frappe.db.get_value("Member Unavailability", name, "member")
 	_require_self_or_leader(owner_member)
-	frappe.delete_doc("Member Unavailability", name)
+	frappe.delete_doc("Member Unavailability", name, ignore_permissions=True)
 	_emit("unavailability_removed", {"name": name})
 	return {"ok": True}
 
@@ -1298,8 +1298,8 @@ def get_worship_plan(month, year):
 
 @frappe.whitelist()
 def set_worship_plan(month, year, sunday_date, songs=None, practice_datetime=None, practice_location=None, worship_leader_notes=None):
-	"""Worship Leader sets songs / practice / notes for one Sunday in a schedule."""
-	perms.require_worship_leader()
+	"""The Sunday's worship leader (or a Music Team Leader) sets songs / practice / notes."""
+	perms.require_lead_or_leader(sunday_date)
 	year = int(year)
 	from church_management.api.music_schedule import _ensure_schedule
 

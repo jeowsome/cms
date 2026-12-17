@@ -145,7 +145,7 @@ async function logAttendance(svc, slot, outcome) {
 }
 
 function openAssign(svc, slot) {
-  if (!session.isWorshipLeader || svc.is_past) return;
+  if (!session.isLeader || svc.is_past) return;
   assigning.value = { date: svc.date, service: svc.service, time: svc.time, role: slot.role, member: slot.member };
 }
 
@@ -214,7 +214,7 @@ function attendanceSummary(day) {
           </div>
           <div class="flex flex-wrap gap-2">
             <button
-              v-if="session.isWorshipLeader"
+              v-if="session.isLeader"
               class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50 disabled:opacity-50"
               :disabled="busy.month"
               title="Fill every empty required sl with the best available member"
@@ -289,7 +289,7 @@ function attendanceSummary(day) {
             class="rounded-xl bg-stone-100 px-3.5 py-2 text-xs font-bold text-stone-700 hover:bg-stone-200 md:ml-auto"
             :aria-expanded="!!openPast[day.date]"
             @click="openPast[day.date] = !openPast[day.date]"
-          >{{ openPast[day.date] ? "Hide" : session.isWorshipLeader ? "Log attendance" : "Show lineup" }}</button>
+          >{{ openPast[day.date] ? "Hide" : session.isLeader ? "Log attendance" : "Show lineup" }}</button>
           <div v-else class="flex flex-1 items-center gap-2 md:justify-end">
             <div class="flex min-w-0 flex-1 flex-wrap gap-1 md:justify-end">
               <span
@@ -299,7 +299,7 @@ function attendanceSummary(day) {
               <span v-if="!(day.info.setlist?.items || []).length" class="text-xs text-stone-400">No songs yet</span>
             </div>
             <button
-              v-if="session.isWorshipLeader"
+              v-if="session.isLeader"
               class="shrink-0 rounded-xl bg-stone-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-stone-700"
               @click="planning = day.info"
             >{{ (day.info.setlist?.items || []).length ? "Edit songs & practice" : "Plan songs" }}</button>
@@ -314,7 +314,7 @@ function attendanceSummary(day) {
                 <p class="font-display text-lg font-bold text-stone-900">{{ fmtTime(svc.time) }}</p>
               </div>
               <button
-                v-if="session.isWorshipLeader && !svc.is_past && svc.slots.some((x) => x.required && !x.member)"
+                v-if="session.isLeader && !svc.is_past && svc.slots.some((x) => x.required && !x.member)"
                 class="inline-flex items-center gap-1.5 rounded-xl bg-violet-50 px-3 py-1.5 text-xs font-bold text-violet-800 ring-1 ring-violet-200 hover:bg-violet-100 disabled:opacity-50"
                 :disabled="busy[svc.key]"
                 @click="autoFill(svc)"
@@ -330,10 +330,10 @@ function attendanceSummary(day) {
                   class="group flex items-center gap-3 rounded-2xl p-2 pr-3 transition"
                   :class="[
                     !sl.member ? 'border-2 border-dashed border-rose-200 bg-rose-50/30' : onLeave(sl.member, svc.date) ? 'bg-rose-50 ring-1 ring-rose-200' : 'bg-stone-50/80 ring-1 ring-stone-100',
-                    !svc.is_past && session.isWorshipLeader ? 'cursor-pointer hover:bg-white hover:shadow-sm hover:ring-rose-200' : '',
+                    !svc.is_past && session.isLeader ? 'cursor-pointer hover:bg-white hover:shadow-sm hover:ring-rose-200' : '',
                   ]"
-                  :role="!svc.is_past && session.isWorshipLeader ? 'button' : undefined"
-                  :tabindex="!svc.is_past && session.isWorshipLeader ? 0 : undefined"
+                  :role="!svc.is_past && session.isLeader ? 'button' : undefined"
+                  :tabindex="!svc.is_past && session.isLeader ? 0 : undefined"
                   @click="openAssign(svc, sl)"
                   @keydown.enter="openAssign(svc, sl)"
                 >
@@ -348,7 +348,7 @@ function attendanceSummary(day) {
                       <span v-if="onLeave(sl.member, svc.date)" class="block text-xs font-semibold text-rose-700">Marked away — reassign</span>
                       <span v-else-if="sl.auto_filled_from_name" class="block truncate text-xs text-violet-700">Filling in for {{ sl.auto_filled_from_name }}</span>
                     </span>
-                    <template v-if="svc.is_past && session.isWorshipLeader">
+                    <template v-if="svc.is_past && session.isLeader">
                       <span class="flex shrink-0 gap-0.5 rounded-xl bg-white p-0.5 ring-1 ring-stone-200" @click.stop>
                         <button
                           v-for="a in ATTEND" :key="a.id"
@@ -368,7 +368,7 @@ function attendanceSummary(day) {
                       <span class="block text-[11px] font-bold uppercase tracking-wide text-stone-500">{{ sl.role }}</span>
                       <span class="block text-sm font-semibold text-rose-700">{{ sl.decline ? `Open — ${sl.decline.member_name} declined` : "Open" }}</span>
                     </span>
-                    <span v-if="!svc.is_past && session.isWorshipLeader" class="text-xs font-bold text-rose-700 opacity-0 transition group-hover:opacity-100">Assign</span>
+                    <span v-if="!svc.is_past && session.isLeader" class="text-xs font-bold text-rose-700 opacity-0 transition group-hover:opacity-100">Assign</span>
                   </template>
                 </div>
               </li>
