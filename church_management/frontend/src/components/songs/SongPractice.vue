@@ -13,6 +13,7 @@ import {
   semitonesBetween, suggestCapo, transposeKey,
 } from "@/utils/chords";
 import { tagClass } from "@/utils/songTags";
+import { arrangementChart, hasArrangement } from "@/utils/arrangement";
 
 const props = defineProps({
   song: { type: Object, required: true },
@@ -32,6 +33,8 @@ const instrument = usePersistedRef("cm-practice-instrument", "keys");
 const fontSize = usePersistedRef("cm-practice-font", 18);
 const dark = usePersistedRef("cm-practice-dark", false);
 const columns = usePersistedRef("cm-practice-columns", false);
+// Follow the arrangement notes' order when the song has one (remembered).
+const arranged = usePersistedRef("cm-practice-arranged", true);
 const scrollSpeed = usePersistedRef("cm-practice-speed", 3);
 
 const semis = ref(0);
@@ -40,6 +43,10 @@ const scroller = ref(null);
 const scrolling = ref(false);
 const showNotes = ref(true);
 // Arrangement notes are stored one per line and shown as pills.
+const canArrange = computed(() => hasArrangement(props.song.chart, props.song.notes));
+const displayChart = computed(() =>
+  canArrange.value && arranged.value ? arrangementChart(props.song.chart, props.song.notes) : props.song.chart
+);
 const noteList = computed(() => (props.song.notes || "").split("\n").map((n) => n.trim()).filter(Boolean));
 
 const baseKey = computed(() => props.song.song_key || firstChord(props.song.chart));
@@ -201,6 +208,16 @@ const btn = computed(() =>
         >Try capo {{ suggestedCapo }}</button>
       </div>
 
+      <div v-if="canArrange" class="flex rounded-lg p-0.5 shrink-0" :class="dark ? 'bg-ink-800' : 'bg-ink-100'" role="group" aria-label="Song order">
+        <button
+          v-for="opt in [{ v: true, l: 'Arranged' }, { v: false, l: 'As written' }]" :key="opt.l"
+          class="px-2.5 py-1.5 text-xs font-bold rounded-md"
+          :class="arranged === opt.v ? (dark ? 'bg-rose-600 text-white' : 'bg-white text-rose-700 shadow-sm') : (dark ? 'text-ink-300' : 'text-ink-500')"
+          :aria-pressed="arranged === opt.v"
+          @click="arranged = opt.v"
+        >{{ opt.l }}</button>
+      </div>
+
       <div class="flex-1" />
 
       <div class="flex items-center gap-1 shrink-0">
@@ -262,7 +279,7 @@ const btn = computed(() =>
 
         <div class="mt-6">
           <ChordChart
-            :chart="song.chart"
+            :chart="displayChart"
             :semitones="chartSemis"
             :flats="flats"
             :mode="chartMode"

@@ -14,6 +14,7 @@ import ChordChart from "@/components/songs/ChordChart.vue";
 import TagPicker from "@/components/songs/TagPicker.vue";
 import ChordPlacer from "@/components/songs/ChordPlacer.vue";
 import NotePills from "@/components/songs/NotePills.vue";
+import ArrangementPreview from "@/components/songs/ArrangementPreview.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -31,7 +32,7 @@ const saving = ref(false);
 const error = ref("");
 const notice = ref("");
 const pane = ref("edit"); // narrow screens: edit | preview | pdf
-const rightPane = ref("preview"); // wide screens, beside the editor: preview | pdf
+const rightPane = ref("preview"); // wide screens, beside the editor: preview | arrangement | pdf
 const { width } = useWindowSize();
 const wide = computed(() => width.value >= 1024);
 // What the right-hand (or, on phones, the only) pane shows.
@@ -79,6 +80,13 @@ const dirty = computed(() => saved.value && JSON.stringify(form.value) !== saved
 onBeforeRouteLeave(() => {
   if (dirty.value && !saving.value) return window.confirm("Leave without saving your changes?");
 });
+
+const chartSection = ref(null);
+function openArrangement() {
+  rightPane.value = "arrangement";
+  pane.value = "arrangement";
+  chartSection.value?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
 // Section labels in chart order ("Stanza 1", "Chorus", …) for note suggestions.
 const sectionLabels = computed(() => {
@@ -267,7 +275,7 @@ const label = "text-[10px] font-black uppercase tracking-widest text-ink-400";
         </section>
 
         <!-- Chart -->
-        <section>
+        <section ref="chartSection" class="scroll-mt-24">
           <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
             <div class="flex items-center gap-3">
               <div :class="label">Lyrics &amp; chords</div>
@@ -283,8 +291,8 @@ const label = "text-[10px] font-black uppercase tracking-widest text-ink-400";
               </div>
             </div>
             <div class="flex lg:hidden rounded-lg bg-ink-100 p-0.5">
-              <button v-for="p in ['edit', 'preview', ...(form.source_pdf ? ['pdf'] : [])]" :key="p"
-                      class="px-3 py-1 text-xs font-bold rounded-md capitalize"
+              <button v-for="p in ['edit', 'preview', 'arrangement', ...(form.source_pdf ? ['pdf'] : [])]" :key="p"
+                      class="px-2.5 py-1 text-xs font-bold rounded-md capitalize"
                       :class="pane === p ? 'bg-white text-rose-700 shadow-sm' : 'text-ink-500'"
                       @click="pane = p">{{ p === "pdf" ? "PDF" : p }}</button>
             </div>
@@ -331,11 +339,11 @@ const label = "text-[10px] font-black uppercase tracking-widest text-ink-400";
 
             <!-- Preview / PDF -->
             <div :class="pane === 'edit' ? 'hidden lg:block' : ''">
-              <div v-if="form.source_pdf" class="hidden lg:flex rounded-lg bg-ink-100 p-0.5 mb-2 w-fit">
-                <button v-for="p in ['preview', 'pdf']" :key="p"
+              <div class="hidden lg:flex rounded-lg bg-ink-100 p-0.5 mb-2 w-fit">
+                <button v-for="p in ['preview', 'arrangement', ...(form.source_pdf ? ['pdf'] : [])]" :key="p"
                         class="px-3 py-1 text-xs font-bold rounded-md"
                         :class="rightPane === p ? 'bg-white text-rose-700 shadow-sm' : 'text-ink-500'"
-                        @click="rightPane = p">{{ p === "pdf" ? "Original PDF" : "Preview" }}</button>
+                        @click="rightPane = p">{{ { preview: "Preview", arrangement: "Arrangement", pdf: "Original PDF" }[p] }}</button>
               </div>
               <iframe
                 v-if="form.source_pdf && shown === 'pdf'"
@@ -343,6 +351,15 @@ const label = "text-[10px] font-black uppercase tracking-widest text-ink-400";
                 title="Original PDF"
                 class="w-full h-[70vh] rounded-xl ring-1 ring-ink-200 bg-ink-50"
               />
+              <div v-else-if="shown === 'arrangement'" class="space-y-3">
+                <div>
+                  <div :class="label" class="mb-1">Arrangement (order the team plays it)</div>
+                  <NotePills v-model="form.notes" :sections="sectionLabels" />
+                </div>
+                <div class="max-h-[70vh] overflow-y-auto pr-1">
+                  <ArrangementPreview v-model:notes="form.notes" :chart="form.chart" editable />
+                </div>
+              </div>
               <div v-else class="rounded-xl ring-1 ring-ink-100 bg-[#faf8f4] p-5 min-h-[300px] max-h-[75vh] overflow-y-auto">
                 <div class="font-display font-extrabold text-xl text-ink-900 mb-4">{{ form.title || "Untitled" }}</div>
                 <ChordChart :chart="form.chart" :font-size="16" />
@@ -354,8 +371,16 @@ const label = "text-[10px] font-black uppercase tracking-widest text-ink-400";
         <!-- More -->
         <section class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <div :class="label" class="mb-1">Arrangement notes</div>
-            <NotePills v-model="form.notes" :sections="sectionLabels" />
+            <div :class="label" class="mb-1">Arrangement</div>
+            <button
+              type="button"
+              class="w-full text-left px-3 py-2.5 bg-ink-50 border border-ink-200 rounded-lg text-sm hover:border-rose-300"
+              @click="openArrangement"
+            >
+              <span v-if="form.notes.trim()" class="text-ink-800">{{ form.notes.split("\n").filter((l) => l.trim()).join(" → ") }}</span>
+              <span v-else class="text-ink-400">No arrangement yet.</span>
+              <span class="block text-[11px] font-bold text-rose-700 mt-0.5">Edit in the Arrangement tab ↑</span>
+            </button>
           </div>
           <div class="space-y-4">
             <div>
