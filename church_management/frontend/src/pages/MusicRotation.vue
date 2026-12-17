@@ -171,7 +171,11 @@ const practiceTimeInput = computed({
             </div>
             <div class="mt-4 divide-y divide-stone-100 rounded-2xl bg-stone-50/80 ring-1 ring-stone-100">
               <div v-for="r in s.roles[svc]" :key="r" class="flex items-center justify-between gap-3 px-3 py-2">
-                <span class="text-sm font-semibold text-stone-800">{{ r }}</span>
+                <span class="min-w-0">
+                  <span class="block text-sm font-semibold text-stone-800">{{ r }}</span>
+                  <span v-if="r === 'Devotion'" class="block text-[11px] text-stone-500">Extra duty for someone already in the lineup</span>
+                  <span v-else-if="r === 'Laptop'" class="block text-[11px] text-stone-500">Extra duty for a backup singer in the lineup</span>
+                </span>
                 <div class="flex items-center rounded-xl bg-white p-0.5 ring-1 ring-stone-200">
                   <button class="h-7 w-7 rounded-lg font-bold text-stone-600 hover:bg-stone-100 disabled:opacity-30" :disabled="(s.counts[svc][r] || 1) <= 1" :aria-label="`Fewer ${r}`" @click="setCount(svc, r, -1)">−</button>
                   <span class="w-7 text-center text-sm font-bold text-stone-900">{{ s.counts[svc][r] || 1 }}</span>

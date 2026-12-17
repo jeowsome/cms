@@ -48,7 +48,7 @@ async function confirm() {
 
 <template>
   <MusicSheet
-    eyebrow="Decline slot"
+:eyebrow="item.extra ? 'Hand back a duty' : 'Decline slot'"
     :title="`${item.role} · ${fmtDate(item.date)}`"
     :subtitle="`${item.service} service, ${fmtTime(item.time)}`"
     @close="emit('close')"
@@ -63,9 +63,10 @@ async function confirm() {
         <div class="mt-2 flex items-center gap-3">
           <MusicAvatar :id="preview.candidate.member" :name="preview.candidate.full_name" :size="40" />
           <div class="min-w-0">
-            <p class="font-semibold text-stone-900">{{ preview.candidate.full_name }} takes your slot</p>
+            <p class="font-semibold text-stone-900">{{ preview.candidate.full_name }} takes {{ item.extra ? item.role : "your slot" }}</p>
             <p class="text-xs text-stone-600">
-              Plays {{ item.role }} · {{ preview.candidate.streak ? `${preview.candidate.streak} in a row lately` : "rested" }} · {{ preview.candidate.reliability }}% reliable
+              <template v-if="item.extra">Already in this lineup{{ (preview.candidate.lineup_roles || []).length ? ` as ${preview.candidate.lineup_roles.join(", ")}` : "" }}</template>
+              <template v-else>Plays {{ item.role }} · {{ preview.candidate.streak ? `${preview.candidate.streak} in a row lately` : "rested" }} · {{ preview.candidate.reliability }}% reliable</template>
             </p>
           </div>
         </div>
@@ -74,7 +75,7 @@ async function confirm() {
       <template v-else>
         <p class="text-[11px] font-bold uppercase tracking-[0.12em] text-amber-800">No automatic fill-in</p>
         <p class="mt-1 text-sm text-stone-700">
-          {{ preview?.auto_fill ? `Nobody else who plays ${item.role} is free that day.` : "Auto fill-in is off." }}
+          {{ !preview?.auto_fill ? "Auto fill-in is off." : item.extra ? `Nobody else in this lineup can take ${item.role}.` : `Nobody else who plays ${item.role} is free that day.` }}
           The slot will open and the leaders will be alerted.
         </p>
       </template>
@@ -95,7 +96,7 @@ async function confirm() {
 
     <template #footer>
       <button class="mr-auto rounded-xl px-3 py-2.5 text-sm font-semibold text-sky-700 hover:bg-sky-50" @click="emit('swap'); emit('close')">Swap instead</button>
-      <button class="rounded-xl px-4 py-2.5 text-sm font-semibold text-stone-600 hover:bg-stone-100" @click="emit('close')">Keep slot</button>
+      <button class="rounded-xl px-4 py-2.5 text-sm font-semibold text-stone-600 hover:bg-stone-100" @click="emit('close')">{{ item.extra ? "Keep it" : "Keep slot" }}</button>
       <button
         class="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-rose-800 disabled:opacity-50"
         :disabled="busy || loading"

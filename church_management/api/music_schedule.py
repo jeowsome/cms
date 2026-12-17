@@ -22,6 +22,20 @@ KPI_WINDOW_DAYS = 365
 HIDDEN_ROLES = {"Backup Vocals 1", "Backup Vocals 2"}
 DEFAULT_ROLES = ["Worship Lead", "Acoustic Guitar", "Bass Guitar", "Keyboard", "Beatbox", "Back Up Singer"]
 DEFAULT_COUNTS = {"Back Up Singer": 2}
+# Extra duties held on top of a lineup role, never on their own. The value is
+# which lineup roles may take it (None = anyone already in that lineup):
+# the laptop goes to a backup singer since everyone else holds an instrument.
+EXTRA_DUTIES = {"Devotion": None, "Laptop": {"Back Up Singer"}}
+
+
+def is_extra(role):
+	return role in EXTRA_DUTIES
+
+
+def may_take_extra(duty, lineup_roles):
+	"""Can someone holding `lineup_roles` (their main roles in that service) take `duty`?"""
+	allowed = EXTRA_DUTIES[duty]
+	return bool(lineup_roles) and (allowed is None or bool(set(lineup_roles) & allowed))
 MAX_SLOTS_PER_ROLE = 4
 LEADER_ROLES = ("Music Team Leader", "Worship Leader")
 MUSIC_ROLES = ("Music Team Member", "Worship Leader", "Music Team Leader")
@@ -378,10 +392,50 @@ class Ctx:
 
 	# -- ranking -------------------------------------------------------------
 
+	def lineup_roles(self, occ):
+		"""{member: [main roles]} for one service (extra duties left out)."""
+		out = {}
+		for (role, _n), row in self.slots.get(occ, {}).items():
+			if row.get("member") and not is_extra(role):
+				out.setdefault(row.member, []).append(role)
+		return out
+
+	def extra_candidates(self, duty, occ, exclude=()):
+		"""People already in this service's lineup who may take an extra duty."""
+		lineup = self.lineup_roles(occ)
+		taken = {row.member for (role, _n), row in self.slots.get(occ, {}).items() if role == duty and row.get("member")}
+		by_name = {m["name"]: m for m in self.members}
+		out = []
+		for member, roles in lineup.items():
+			if member in exclude:
+				continue
+			m = by_name.get(member) or {"name": member, "full_name": self.name_of(member), "roles": [], "preferred_role": None}
+			ok = may_take_extra(duty, roles)
+			out.append({
+				"member": member,
+				"full_name": m["full_name"],
+				"preferred": m.get("preferred_role") == duty,
+				"plays": duty in (m.get("roles") or []),
+				"lineup_roles": roles,
+				"busy": member in taken,
+				"unavailable": None,
+				"streak": 0,
+				"needs_rest": False,
+				"reliability": self.kpis(member)["reliability"],
+				"month_load": 0,
+				"not_worship_leader": False,
+				"not_allowed": not ok,
+				"eligible": ok and member not in taken,
+			})
+		out.sort(key=lambda c: (not c["eligible"], not c["plays"], not c["preferred"], c["full_name"]))
+		return out
+
 	def candidates(self, role, occ, exclude=(), month_load=None):
 		"""Members who can take `role` at `occ`, best first."""
+		if is_extra(role):
+			return self.extra_candidates(role, occ, exclude)
 		d, svc = occ
-		busy = set(self.served.get(occ, {}).keys())
+		busy = set(self.lineup_roles(occ).keys())
 		out = []
 		for m in self.members:
 			if role not in m["roles"]:
@@ -517,7 +571,25 @@ def _ensure_schedule(month, year):
 def slot_keys(settings, svc, present=()):
 	"""(role, n) for every slot a service needs, plus any extra slots already filled."""
 	keys = [(r, n) for r in settings["roles"][svc] for n in range(1, settings["counts"][svc].get(r, 1) + 1)]
-	return keys + [k for k in present if k not in keys]
+	keys += [k for k in present if k not in keys]
+	# Extra duties come last: they go to people already in the lineup.
+	return [k for k in keys if not is_extra(k[0])] + [k for k in keys if is_extra(k[0])]
+
+
+def clean_extra_duties(doc, d, svc):
+	"""Drop extra duties (Devotion, Laptop) held by someone who is no longer in
+	that service's lineup in a role that allows it. Returns the members dropped."""
+	rows = [r for r in doc.assignments or [] if str(r.sunday_date) == str(d) and _svc(r.service_time) == svc and r.music_role]
+	lineup = {}
+	for r in rows:
+		if r.member and not is_extra(r.music_role):
+			lineup.setdefault(r.member, []).append(r.music_role)
+	dropped = []
+	for r in rows:
+		if is_extra(r.music_role) and r.member and not may_take_extra(r.music_role, lineup.get(r.member, [])):
+			dropped.append((r.member, r.music_role))
+			doc.remove(r)
+	return dropped
 
 
 def slot_label(role, n, settings=None, svc=None):
@@ -761,6 +833,13 @@ def get_board(month, year):
 	}
 
 
+def _drop_extras(doc, d, svc):
+	"""Clean extra duties after a lineup change and tell whoever lost one."""
+	for member, duty in clean_extra_duties(doc, d, svc):
+		alert_members([member], f"{duty} on {_fmt_date(d)} {svc} was taken off you",
+		              "You're no longer in that lineup, so the duty went back to the leaders.", "assignment", "/music/me")
+
+
 @frappe.whitelist()
 def slot_candidates(sunday_date, service_time, music_role, slot_no=1):
 	"""Ranked members for one slot (Assign sheet)."""
@@ -799,6 +878,7 @@ def assign_slot(sunday_date, service_time, music_role, member=None, slot_no=1):
 	if not member:
 		if row:
 			doc.remove(row)
+			_drop_extras(doc, d, svc)
 			doc.save(ignore_permissions=True)
 	else:
 		if previous == member:
@@ -807,10 +887,22 @@ def assign_slot(sunday_date, service_time, music_role, member=None, slot_no=1):
 			(m["can_lead_worship"] for m in _roster() if m["name"] == member), False
 		):
 			frappe.throw(f"{_full_name(member)} isn't a Worship Leader. The administrator sets that in Team & KPIs.")
-		for other in doc.assignments or []:
-			if (other is not row and str(other.sunday_date) == str(d) and _svc(other.service_time) == svc
-					and other.member == member and other.music_role):
-				frappe.throw(f"{_full_name(member)} is already on the {svc.lower()} service as {other.music_role}.")
+		same_service = [
+			o for o in doc.assignments or []
+			if o is not row and str(o.sunday_date) == str(d) and _svc(o.service_time) == svc and o.member == member and o.music_role
+		]
+		if is_extra(music_role):
+			mains = [o.music_role for o in same_service if not is_extra(o.music_role)]
+			if not mains:
+				frappe.throw(f"{music_role} goes to someone already in the {svc.lower()} lineup. Put {_full_name(member)} on the lineup first.")
+			if not may_take_extra(music_role, mains):
+				frappe.throw(f"{music_role} goes to a {' or '.join(sorted(EXTRA_DUTIES[music_role]))} in this lineup — {_full_name(member)} is on {', '.join(mains)}.")
+			if any(o.music_role == music_role for o in same_service):
+				frappe.throw(f"{_full_name(member)} already has {music_role} on this service.")
+		else:
+			main = next((o for o in same_service if not is_extra(o.music_role)), None)
+			if main:
+				frappe.throw(f"{_full_name(member)} is already on the {svc.lower()} service as {main.music_role}.")
 		vals = {"member": member, "member_name": _full_name(member), "confirmed": 0, "confirmed_on": None,
 		        "auto_filled_from": None, "auto_filled_from_name": None, "slot_no": n}
 		if row:
@@ -818,6 +910,7 @@ def assign_slot(sunday_date, service_time, music_role, member=None, slot_no=1):
 		else:
 			doc.append("assignments", {"sunday_date": str(d), "ministry": MUSIC_MINISTRY, "service_time": svc,
 			                           "music_role": music_role, **vals})
+		_drop_extras(doc, d, svc)
 		doc.save(ignore_permissions=True)
 		# Assigning someone resolves one open decline on that role.
 		for dn in frappe.get_all("Schedule Decline", filters={"sunday_date": d, "service_time": svc, "music_role": music_role, "status": "open"}, pluck="name", limit=1):
@@ -856,7 +949,7 @@ def _auto_assign(month, year, only=None, overwrite=False):
 				if row and row.member and not overwrite:
 					continue
 				choice = None
-				if same and svc == "Evening":
+				if same and svc == "Evening" and not is_extra(role):
 					am_row = _find_row(doc, d, "Morning", role, n)
 					am_member = am_row.member if am_row else None
 					if (am_member and am_member not in ctx.served.get(occ, {}) and not ctx.unavailable(am_member, d)
@@ -1034,6 +1127,7 @@ def decline_slot(row_name, reason=""):
 	if cand and target:
 		target.update({"member": cand["member"], "member_name": cand["full_name"], "confirmed": 0, "confirmed_on": None,
 		               "auto_filled_from": row.member, "auto_filled_from_name": who})
+		clean_extra_duties(doc, d, svc)
 		doc.save(ignore_permissions=True)
 		frappe.db.set_value("Schedule Decline", dec.name, "status", "filled")
 		alert_members([cand["member"]], f"You're filling in: {label}",
@@ -1046,6 +1140,7 @@ def decline_slot(row_name, reason=""):
 	else:
 		if target:
 			doc.remove(target)
+			clean_extra_duties(doc, d, svc)
 			doc.save(ignore_permissions=True)
 		alert(_leader_users(), f"Open slot: {label}", f"{who} declined{': ' + reason if reason else ''}. Nobody free was found — assign someone.", "open_slot", "/music/lineup")
 		result = {"ok": True, "filled_by": None}
@@ -1060,6 +1155,13 @@ def decline_slot(row_name, reason=""):
 
 def _own_member():
 	return perms.own_member()
+
+
+def _group_by_service(rows):
+	groups = {}
+	for r in rows:
+		groups.setdefault((r.sunday_date, r.service_time), []).append(r)
+	return list(groups.values())
 
 
 @frappe.whitelist()
@@ -1154,7 +1256,16 @@ def get_my_dashboard(member=None):
 			"is_past": r.sunday_date < today,
 		}
 
-	services = [card(r) for r in mine]
+	# One card per service: extra duties (Devotion, Laptop) ride on the main slot.
+	services = []
+	for occ_rows in _group_by_service(mine):
+		main = next((r for r in occ_rows if not is_extra(r.music_role)), occ_rows[0])
+		c = card(main)
+		c["extras"] = [
+			{"row_name": r.name, "role": r.music_role, "status": "accepted" if r.confirmed else "assigned"}
+			for r in occ_rows if r is not main
+		]
+		services.append(c)
 	led = [card(r) for r in led_recent]
 
 	team = []

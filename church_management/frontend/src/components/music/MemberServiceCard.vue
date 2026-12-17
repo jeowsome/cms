@@ -10,7 +10,7 @@ const props = defineProps({
   busy: { type: Boolean, default: false },
   featured: { type: Boolean, default: false },
 });
-const emit = defineEmits(["accept", "undo", "decline", "swap", "plan", "lineup"]);
+const emit = defineEmits(["accept", "undo", "decline", "swap", "plan", "lineup", "decline-extra"]);
 const showSongs = ref(props.featured);
 
 const filled = computed(() => props.svc.lineup.filter((l) => l.member).length);
@@ -54,6 +54,19 @@ const chipCls = (l) => {
           <span v-if="svc.leading" class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 ring-1 ring-inset ring-amber-300">
             <svg class="h-3 w-3" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5L2.6 9.3l6.5-.9L12 2.5z" /></svg>
             You're leading
+          </span>
+          <span
+            v-for="x in svc.extras || []" :key="x.row_name"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white py-0.5 pl-2.5 pr-1 text-xs font-semibold text-stone-800 ring-1 ring-stone-300"
+            :title="`Extra duty on top of ${svc.role_label || svc.role}`"
+          >
+            + {{ x.role }}
+            <button
+              v-if="!svc.is_past"
+              class="rounded-lg px-1.5 py-0.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+              :aria-label="`Hand back ${x.role}`"
+              @click="emit('decline-extra', x)"
+            >Can't</button>
           </span>
           <span v-if="svc.auto_filled_from_name" class="rounded-full bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-200">
             Covering for {{ svc.auto_filled_from_name }}

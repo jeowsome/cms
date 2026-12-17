@@ -10,6 +10,11 @@ import MusicAvatar from "@/components/MusicAvatar.vue";
 const props = defineProps({ item: { type: Object, required: true } }); // {date, service, time, role, slot_no, label, member}
 const emit = defineEmits(["close", "done"]);
 const API = "church_management.api.music_schedule.";
+// Extra duties go to someone already in this service's lineup.
+const EXTRA = {
+  Devotion: "Devotion goes to someone already in this lineup — the worship leader included.",
+  Laptop: "The laptop goes to one of this lineup's backup singers; everyone else is holding an instrument.",
+};
 
 const list = ref([]);
 const loading = ref(true);
@@ -56,14 +61,15 @@ async function pick(member) {
   <MusicSheet
     :eyebrow="`${fmtDate(item.date)} · ${item.service} ${fmtTime(item.time)}`"
     :title="`Who plays ${item.label || item.role}?`"
-    subtitle="Ranked: rested first, then shortest streak, fewest slots this month, preferred role and reliability."
+:subtitle="EXTRA[item.role] || 'Ranked: rested first, then shortest streak, fewest slots this month, preferred role and reliability.'"
     @close="emit('close')"
   >
     <input v-model="q" class="cm-field" placeholder="Search the team…" />
 
     <div v-if="loading" class="py-10 text-center text-sm text-stone-500">Ranking the team…</div>
     <p v-else-if="!list.length" class="mt-4 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200">
-      Nobody on the team plays {{ item.role }} yet. Add the role to someone in Team & KPIs.
+      <template v-if="EXTRA[item.role]">Nobody is in this lineup yet who can take {{ item.role }}. Fill the lineup first.</template>
+      <template v-else>Nobody on the team plays {{ item.role }} yet. Add the role to someone in Team & KPIs.</template>
     </p>
     <ul v-else class="mt-3 space-y-1.5">
       <li v-for="c in shown" :key="c.member">
@@ -84,7 +90,15 @@ async function pick(member) {
               <span v-if="c.preferred" class="text-amber-500" title="Preferred role">★</span>
             </span>
             <span class="mt-0.5 flex flex-wrap gap-x-2 text-xs text-stone-500">
-              <span v-if="c.not_worship_leader" class="font-semibold text-stone-600">Not a Worship Leader — the administrator grants that</span>
+              <template v-if="EXTRA[item.role]">
+                <span v-if="c.busy" class="font-semibold text-stone-600">Already has {{ item.role }}</span>
+                <span v-else-if="c.not_allowed" class="font-semibold text-stone-600">Not a backup singer here — on {{ c.lineup_roles.join(", ") }}</span>
+                <template v-else>
+                  <span>On {{ c.lineup_roles.join(", ") }}</span>
+                  <span v-if="c.plays" class="text-emerald-700">Usually does {{ item.role }}</span>
+                </template>
+              </template>
+              <span v-else-if="c.not_worship_leader" class="font-semibold text-stone-600">Not a Worship Leader — the administrator grants that</span>
               <span v-else-if="c.unavailable" class="font-semibold text-rose-700">{{ KIND_LABELS[c.unavailable.kind] || "Away" }} until {{ fmtDate(c.unavailable.to_date) }}</span>
               <span v-else-if="c.busy" class="font-semibold text-stone-600">Already on this service</span>
               <template v-else>

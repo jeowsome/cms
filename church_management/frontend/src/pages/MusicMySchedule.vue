@@ -41,6 +41,10 @@ async function load() {
   if (!session.ready) await session.refresh();
   try {
     data.value = await call(API + "get_my_dashboard");
+    // A card waits for an answer while its main slot or any extra duty does.
+    for (const s of data.value?.services || []) {
+      if ((s.extras || []).some((x) => x.status === "assigned")) s.status = "assigned";
+    }
     if (data.value?.member) {
       const [r, s] = await Promise.all([
         call("church_management.api.music_team.list_swap_requests", { direction: "received", status: "pending" }),
@@ -63,11 +67,17 @@ useRealtime("music_team_event", () => {
   timer = setTimeout(load, 400);
 });
 
+// A card's rows: the main slot plus any extra duty (Devotion, Laptop) that day.
+const rowsOf = (s) => [s.row_name, ...(s.extras || []).map((x) => x.row_name)];
+
 async function accept(s, quiet = false) {
   busy[s.row_name] = true;
   try {
-    await call("church_management.api.music_team.confirm_assignment", { row_name: s.row_name });
+    for (const row_name of rowsOf(s)) {
+      await call("church_management.api.music_team.confirm_assignment", { row_name });
+    }
     s.status = "accepted";
+    (s.extras || []).forEach((x) => (x.status = "accepted"));
     if (!quiet) {
       toast({
         title: "See you there!",
@@ -85,8 +95,9 @@ async function accept(s, quiet = false) {
 async function undo(s) {
   busy[s.row_name] = true;
   try {
-    await call(API + "unconfirm_assignment", { row_name: s.row_name });
+    for (const row_name of rowsOf(s)) await call(API + "unconfirm_assignment", { row_name });
     s.status = "assigned";
+    (s.extras || []).forEach((x) => (x.status = "assigned"));
     toast({ title: "Marked as waiting again", tone: "info" });
   } catch (e) {
     toastError(e);
@@ -245,6 +256,7 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
           @swap="swapping = s"
           @plan="planning = s"
           @lineup="dayOpen = s.date"
+          @decline-extra="(x) => (declining = { row_name: x.row_name, date: s.date, service: s.service, time: s.time, role: x.role, extra: true })"
         />
         <div v-if="!services.length" class="rounded-3xl border-2 border-dashed border-stone-300 p-10 text-center">
           <p class="font-semibold text-stone-700">Nothing scheduled yet</p>

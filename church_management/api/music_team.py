@@ -1108,6 +1108,13 @@ def respond_swap(name, response):
 			"confirmed": 0,
 			"confirmed_on": None,
 		})
+		# Whoever left the lineup loses any extra duty (Devotion, Laptop) there.
+		from church_management.api import music_schedule as ms
+
+		parent = frappe.db.get_value("Ministry Schedule Assignment", row, "parent")
+		sched = frappe.get_doc("Ministry Schedule", parent)
+		if ms.clean_extra_duties(sched, doc.sunday_date, doc.service_time):
+			sched.save(ignore_permissions=True)
 	doc.status = "applied"
 	doc.save(ignore_permissions=True)
 	frappe.db.commit()
@@ -1239,6 +1246,18 @@ def list_swap_candidates(sunday_date, service_time, music_role, exclude_member=N
 		{"d": sunday_date},
 	))
 
+	from church_management.api import music_schedule as ms
+
+	# Extra duties (Devotion, Laptop) only pass to someone already in that lineup
+	# in a role that allows it.
+	if ms.is_extra(music_role):
+		d = getdate(sunday_date)
+		ctx = ms.Ctx(d, d)
+		return [
+			{"name": c["member"], "full_name": c["full_name"]}
+			for c in ctx.extra_candidates(music_role, (d, svc), exclude={exclude_member})
+			if c["eligible"]
+		]
 	# Only Worship Leaders (set by the administrator) can take a Worship Lead slot.
 	if music_role == perms.LEAD_ROLE:
 		from church_management.api.music_schedule import _roster
