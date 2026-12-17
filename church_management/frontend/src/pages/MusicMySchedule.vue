@@ -330,7 +330,14 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
       </section>
     </div>
 
-    <AcceptSheet v-if="choosing" :services="waiting" @close="choosing = false" @done="accepted" />
+    <AcceptSheet
+      v-if="choosing"
+      :services="waiting"
+      @close="choosing = false"
+      @done="accepted"
+      @swap="(s) => (swapping = s)"
+      @decline="(s) => (declining = s)"
+    />
     <SundaySheet v-if="managing" :date="managing.date" :tab="managing.tab" @close="managing = null; load()" />
     <DeclineSheet v-if="declining" :item="declining" @close="declining = null" @done="load" @swap="swapping = declining" />
     <SwapSheet v-if="swapping && member" :item="swapping" :member="member.name" @close="swapping = null" @done="load" />

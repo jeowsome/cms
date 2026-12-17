@@ -81,6 +81,10 @@ async function confirm() {
       </template>
     </div>
 
+    <p v-if="!item.extra && (item.extras || []).length" class="mt-3 rounded-xl bg-stone-50 px-3 py-2 text-[13px] text-stone-600 ring-1 ring-[#E7E2D8]">
+      Your {{ item.extras.map((x) => x.role).join(" and ") }} duty for this service goes back to the team too.
+    </p>
+
     <div class="mt-4">
       <span class="mb-1.5 block text-xs font-semibold text-stone-600">Reason (optional)</span>
       <div class="mb-2 flex flex-wrap gap-1.5">
