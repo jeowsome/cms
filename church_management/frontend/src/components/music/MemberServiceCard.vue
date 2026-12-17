@@ -10,12 +10,7 @@ const props = defineProps({
   busy: { type: Boolean, default: false },
   featured: { type: Boolean, default: false },
 });
-const emit = defineEmits(["accept", "undo", "decline", "swap", "plan", "manage", "attend"]);
-const ATTEND = [
-  { id: "present", label: "On time", on: "bg-emerald-600 text-white", off: "text-emerald-700 hover:bg-emerald-50" },
-  { id: "late", label: "Late", on: "bg-amber-500 text-white", off: "text-amber-700 hover:bg-amber-50" },
-  { id: "no_show", label: "Absent", on: "bg-rose-600 text-white", off: "text-rose-700 hover:bg-rose-50" },
-];
+const emit = defineEmits(["accept", "undo", "decline", "swap", "plan", "lineup"]);
 const showSongs = ref(props.featured);
 
 const filled = computed(() => props.svc.lineup.filter((l) => l.member).length);
@@ -54,7 +49,7 @@ const chipCls = (l) => {
           {{ [svc.theme, svc.sermon_title].filter(Boolean).join(" · ") }}
         </p>
         <div class="mt-2.5 flex flex-wrap items-center gap-2">
-          <span class="inline-flex items-center rounded-xl bg-rose-700 px-3 py-1 text-sm font-bold text-white shadow-sm shadow-rose-900/20">{{ svc.role }}</span>
+          <span class="inline-flex items-center rounded-xl bg-rose-700 px-3 py-1 text-sm font-bold text-white shadow-sm shadow-rose-900/20">{{ svc.role_label || svc.role }}</span>
           <SlotStatus v-if="!svc.is_past" :status="svc.status" />
           <span v-if="svc.leading" class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 ring-1 ring-inset ring-amber-300">
             <svg class="h-3 w-3" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5L2.6 9.3l6.5-.9L12 2.5z" /></svg>
@@ -93,7 +88,15 @@ const chipCls = (l) => {
       <button class="rounded-xl bg-white px-3.5 py-2.5 text-sm font-semibold text-rose-700 ring-1 ring-stone-200 hover:bg-rose-50" @click="emit('decline')">Can't make it</button>
       <button
         v-if="svc.can_plan"
-        class="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-3.5 py-2.5 text-sm font-bold text-white hover:bg-stone-700 sm:ml-auto"
+        class="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2.5 text-sm font-bold text-stone-800 ring-1 ring-stone-300 hover:bg-stone-50 sm:ml-auto"
+        @click="emit('lineup')"
+      >
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z" /></svg>
+        Sunday lineup
+      </button>
+      <button
+        v-if="svc.can_plan"
+        class="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-3.5 py-2.5 text-sm font-bold text-white hover:bg-stone-700"
         @click="emit('plan')"
       >
         <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z" /></svg>
@@ -129,43 +132,19 @@ const chipCls = (l) => {
         <span class="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">Lineup</span>
         <span class="text-[11px] font-semibold" :class="filled === svc.lineup.length ? 'text-emerald-700' : 'text-amber-700'">{{ filled }}/{{ svc.lineup.length }} filled</span>
       </div>
-      <!-- The worship leader manages their own lineup -->
-      <ul v-if="svc.leading" class="space-y-1.5">
-        <li v-for="l in svc.lineup" :key="l.role" class="flex items-center gap-2 rounded-xl bg-white px-3 py-2 ring-1 ring-stone-200">
-          <span class="min-w-0 flex-1">
-            <span class="block text-[10px] font-bold uppercase tracking-wide text-stone-500">{{ l.role }}</span>
-            <span class="block truncate text-sm font-semibold" :class="l.member ? 'text-stone-900' : 'text-rose-700'">{{ l.is_me ? "You" : l.member ? l.member_name : "Open" }}</span>
-          </span>
-          <template v-if="svc.is_past">
-            <span v-if="l.member && !l.is_me" class="flex shrink-0 gap-0.5 rounded-xl bg-stone-50 p-0.5 ring-1 ring-stone-200">
-              <button
-                v-for="a in ATTEND" :key="a.id"
-                class="rounded-lg px-2 py-1 text-[11px] font-bold transition"
-                :class="l.attendance === a.id ? a.on : a.off"
-                :aria-pressed="l.attendance === a.id"
-                @click="emit('attend', { slot: l, outcome: a.id })"
-              >{{ a.label }}</button>
-            </span>
-          </template>
-          <template v-else>
-            <SlotStatus v-if="l.member" :status="l.status" size="xs" />
-            <button
-              v-if="!l.is_me && l.role !== 'Worship Lead'"
-              class="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold transition"
-              :class="l.member ? 'text-stone-600 hover:bg-stone-100' : 'bg-rose-700 text-white hover:bg-rose-800'"
-              @click="emit('manage', l)"
-            >{{ l.member ? "Change" : "Assign" }}</button>
-          </template>
-        </li>
-      </ul>
-      <div v-else class="flex flex-wrap gap-1.5">
+      <button
+        v-if="svc.is_past && svc.can_plan"
+        class="mb-2.5 inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-3.5 py-2 text-sm font-bold text-white hover:bg-stone-700"
+        @click="emit('lineup')"
+      >Mark late or absent</button>
+      <div class="flex flex-wrap gap-1.5">
         <span
-          v-for="l in svc.lineup" :key="l.role"
+          v-for="l in svc.lineup" :key="l.role + (l.slot_no || 1)"
           class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ring-1 ring-inset"
           :class="chipCls(l)"
-          :title="l.member ? `${l.role}: ${l.member_name} (${l.status === 'accepted' ? 'accepted' : 'waiting'})` : `${l.role}: open`"
+          :title="l.member ? `${l.label || l.role}: ${l.member_name} (${l.status === 'accepted' ? 'accepted' : 'waiting'})` : `${l.label || l.role}: open`"
         >
-          <span class="font-semibold opacity-80">{{ l.role }}</span>
+          <span class="font-semibold opacity-80">{{ l.label || l.role }}</span>
           <span class="font-bold">{{ l.is_me ? "You" : l.member ? l.member_name.split(" ")[0] : "Open" }}</span>
         </span>
       </div>

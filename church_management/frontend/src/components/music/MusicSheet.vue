@@ -4,26 +4,32 @@
  * Escape and a backdrop click close it.
  */
 import { onBeforeUnmount, onMounted, ref } from "vue";
+import { sheetStack as stack } from "@/components/music/sheetStack";
 
 const props = defineProps({
   eyebrow: { type: String, default: "" },
   title: { type: String, default: "" },
   subtitle: { type: String, default: "" },
-  size: { type: String, default: "md" }, // sm | md | lg
+  size: { type: String, default: "md" }, // sm | md | lg | xl
 });
 const emit = defineEmits(["close"]);
 const panel = ref(null);
 
+const id = Symbol("sheet");
 function onKey(e) {
-  if (e.key === "Escape") emit("close");
+  if (e.key === "Escape" && stack[stack.length - 1] === id) emit("close");
 }
 onMounted(() => {
+  stack.push(id);
   document.addEventListener("keydown", onKey);
   panel.value?.focus();
 });
-onBeforeUnmount(() => document.removeEventListener("keydown", onKey));
+onBeforeUnmount(() => {
+  stack.splice(stack.indexOf(id), 1);
+  document.removeEventListener("keydown", onKey);
+});
 
-const widths = { sm: "md:max-w-sm", md: "md:max-w-lg", lg: "md:max-w-2xl" };
+const widths = { sm: "md:max-w-sm", md: "md:max-w-lg", lg: "md:max-w-2xl", xl: "md:max-w-4xl" };
 </script>
 
 <template>

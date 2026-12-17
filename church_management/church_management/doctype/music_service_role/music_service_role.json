@@ -4,7 +4,8 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
-  "music_role"
+  "music_role",
+  "slots"
  ],
  "fields": [
   {
@@ -14,11 +15,18 @@
    "options": "Music Team Tag",
    "reqd": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "slots",
+   "fieldtype": "Int",
+   "label": "How many",
+   "default": "1",
+   "in_list_view": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-17 18:00:00.000000",
+ "modified": "2026-12-17 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Church Management",
  "name": "Music Service Role",

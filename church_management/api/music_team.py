@@ -1239,6 +1239,12 @@ def list_swap_candidates(sunday_date, service_time, music_role, exclude_member=N
 		{"d": sunday_date},
 	))
 
+	# Only Worship Leaders (set by the administrator) can take a Worship Lead slot.
+	if music_role == perms.LEAD_ROLE:
+		from church_management.api.music_schedule import _roster
+
+		ok = {m["name"] for m in _roster() if m["can_lead_worship"]}
+		pool = [m for m in pool if m["name"] in ok]
 	out = []
 	for m in pool:
 		if m["name"] in busy_members or m["name"] in unavailable_members:

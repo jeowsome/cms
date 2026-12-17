@@ -21,6 +21,8 @@ HISTORY_LEN = 12
 KPI_WINDOW_DAYS = 365
 HIDDEN_ROLES = {"Backup Vocals 1", "Backup Vocals 2"}
 DEFAULT_ROLES = ["Worship Lead", "Acoustic Guitar", "Bass Guitar", "Keyboard", "Beatbox", "Back Up Singer"]
+DEFAULT_COUNTS = {"Back Up Singer": 2}
+MAX_SLOTS_PER_ROLE = 4
 LEADER_ROLES = ("Music Team Leader", "Worship Leader")
 MUSIC_ROLES = ("Music Team Member", "Worship Leader", "Music Team Leader")
 OUTCOMES = ("present", "late", "no_show", "neglected")
@@ -100,8 +102,11 @@ def get_settings_dict():
 	s = frappe.get_single("Music Team Settings")
 	roles = _all_roles()
 	defaults = [r for r in DEFAULT_ROLES if r in roles] or roles[:5]
-	morning = [r.music_role for r in s.morning_roles or []] or defaults
-	evening = [r.music_role for r in s.evening_roles or []] or defaults
+	counts = {}
+	for svc, rows in (("Morning", s.morning_roles), ("Evening", s.evening_roles)):
+		got = {r.music_role: max(1, cint(r.get("slots")) or 1) for r in rows or [] if r.music_role in roles}
+		counts[svc] = got or {r: DEFAULT_COUNTS.get(r, 1) for r in defaults}
+	morning, evening = list(counts["Morning"]), list(counts["Evening"])
 	times = dict(frappe.get_all("Worship Service", fields=["service_name", "start_time"], as_list=True))
 	return {
 		"release_timing": s.release_timing or "End of Month",
@@ -110,11 +115,13 @@ def get_settings_dict():
 		"max_consecutive_before_rest": cint(s.max_consecutive_before_rest) or 4,
 		"auto_fill_on_decline": cint(s.auto_fill_on_decline) if s.auto_fill_on_decline is not None else 1,
 		"roles": {"Morning": morning, "Evening": evening},
+		# How many of each role a service needs (e.g. two Back Up Singers).
+		"counts": counts,
 		"all_roles": roles,
 		"practice_weekday": s.practice_weekday or "Saturday",
 		# Read the stored value: an unsaved Single fills an empty Time field with "now".
 		"practice_time": _hhmmss(frappe.db.get_single_value("Music Team Settings", "practice_time")) or "16:00:00",
-		"practice_location": s.practice_location or "",
+		"practice_location": s.practice_location or "Church",
 		"service_times": {
 			"Morning": _hhmmss(times.get("Morning Worship")) or "09:00:00",
 			"Evening": _hhmmss(times.get("Evening Worship")) or "18:00:00",
@@ -149,10 +156,14 @@ def save_rotation_settings(patch):
 	if "practice_time" in patch:
 		s.practice_time = patch["practice_time"] or None
 	roles = patch.get("roles") or {}
+	counts = patch.get("counts") or {}
 	valid = set(_all_roles())
 	for svc, field in (("Morning", "morning_roles"), ("Evening", "evening_roles")):
 		if svc in roles:
-			s.set(field, [{"music_role": r} for r in roles[svc] if r in valid])
+			s.set(field, [
+				{"music_role": r, "slots": max(1, min(MAX_SLOTS_PER_ROLE, cint((counts.get(svc) or {}).get(r) or 1)))}
+				for r in roles[svc] if r in valid
+			])
 	s.save(ignore_permissions=True)
 	_emit("settings_updated")
 	return get_rotation_settings()
@@ -199,26 +210,32 @@ class Ctx:
 
 		rows = frappe.db.sql(
 			"""
-			select a.name, a.parent, a.sunday_date, a.service_time, a.music_role, a.member,
+			select a.name, a.parent, a.sunday_date, a.service_time, a.music_role, a.slot_no, a.member,
 			       a.member_name, a.confirmed, a.confirmed_on, a.auto_filled_from, a.auto_filled_from_name
 			from `tabMinistry Schedule Assignment` a
 			where a.parenttype = 'Ministry Schedule'
 			  and a.music_role is not null and a.music_role != ''
 			  and a.sunday_date between %(a)s and %(b)s
+			order by a.idx
 			""",
 			{"a": load_from, "b": self.end},
 			as_dict=True,
 		)
 		# served[(date, svc)] = {member: role}
-		self.slots = {}
+		self.slots = {}  # {(date, svc): {(role, n): row}}
 		self.served = {}
+		by_occ = {}
 		for r in rows:
 			r.sunday_date = getdate(r.sunday_date)
 			r.service_time = _svc(r.service_time)
 			key = (r.sunday_date, r.service_time)
-			self.slots.setdefault(key, {})[r.music_role] = r
+			by_occ.setdefault(key, []).append(r)
 			if r.member:
 				self.served.setdefault(key, {})[r.member] = r.music_role
+		for key, rs in by_occ.items():
+			self.slots[key] = _number_rows(rs)
+			for (_role, n), r in self.slots[key].items():
+				r.slot_no = n
 		self.rows = rows
 
 		self.logs = {}
@@ -253,6 +270,9 @@ class Ctx:
 
 		self.members = _roster()
 		self.names = {m["name"]: m["full_name"] for m in self.members}
+
+	def can_lead(self, member):
+		return next((m.get("can_lead_worship") for m in self.members if m["name"] == member), False)
 
 	def name_of(self, member, fallback=None):
 		if not member:
@@ -494,11 +514,34 @@ def _ensure_schedule(month, year):
 	return doc
 
 
-def _find_row(doc, d, svc, role):
-	for row in doc.assignments or []:
-		if str(row.sunday_date) == str(d) and _svc(row.service_time) == svc and row.music_role == role:
-			return row
-	return None
+def slot_keys(settings, svc, present=()):
+	"""(role, n) for every slot a service needs, plus any extra slots already filled."""
+	keys = [(r, n) for r in settings["roles"][svc] for n in range(1, settings["counts"][svc].get(r, 1) + 1)]
+	return keys + [k for k in present if k not in keys]
+
+
+def slot_label(role, n, settings=None, svc=None):
+	many = n > 1 or (settings and settings["counts"].get(svc, {}).get(role, 1) > 1)
+	return f"{role} {n}" if many else role
+
+
+def _number_rows(rows):
+	"""{(role, n): row} — rows keep their slot_no; older rows without one take the next free number."""
+	out = {}
+	for row in rows:
+		n = cint(row.get("slot_no")) or 1
+		while (row.music_role, n) in out:
+			n += 1
+		out[(row.music_role, n)] = row
+	return out
+
+
+def _find_row(doc, d, svc, role, n=1):
+	rows = [
+		r for r in doc.assignments or []
+		if str(r.sunday_date) == str(d) and _svc(r.service_time) == svc and r.music_role
+	]
+	return _number_rows(rows).get((role, cint(n) or 1))
 
 
 # ---------------------------------------------------------------------------
@@ -577,34 +620,27 @@ def _fmt_date(d):
 	return getdate(d).strftime("%a, %b %-d")
 
 
-@frappe.whitelist()
-def get_board(month, year):
-	"""A month of services with every slot, setlist and member stats (Music Team Leader / Admin)."""
-	perms.require_music_leader()
-	year = int(year)
-	mnum = _month_num(month)
-	sundays = _sundays(year, mnum)
-	start, end = date(year, mnum, 1), date(year, mnum, calendar.monthrange(year, mnum)[1])
-	ctx = Ctx(start, end)
+def _build_services(ctx, dates):
+	"""Both services of each date with every slot (numbered per role), the day's
+	plan and setlist, and open declines. Used by the month board and the day sheet."""
 	settings = ctx.settings
-
-	sched = frappe.db.get_value("Ministry Schedule", {"month": month, "year": year}, ["name", "status", "published_on"], as_dict=True)
+	dates = [getdate(d) for d in dates]
 	info = {}
-	if sched:
-		for s in frappe.get_all(
+	if dates:
+		for x in frappe.get_all(
 			"Sunday Service Info",
-			filters={"parent": sched.name, "parentfield": "sundays"},
+			filters={"sunday_date": ["in", dates], "parenttype": "Ministry Schedule", "parentfield": "sundays"},
 			fields=["sunday_date", "theme", "sermon_title", "sermon_passage", "songs",
 			        "worship_leader_notes", "practice_datetime", "practice_location"],
 		):
-			info[str(s.sunday_date)] = s
+			info[str(x.sunday_date)] = x
 
 	from church_management.api.songs import setlists_for_dates
 
-	setlists = setlists_for_dates([str(d) for d in sundays])
+	setlists = setlists_for_dates([str(d) for d in dates])
 	open_declines = frappe.get_all(
 		"Schedule Decline",
-		filters={"sunday_date": ["between", [start, end]], "status": "open"},
+		filters={"sunday_date": ["in", dates or ["1900-01-01"]], "status": "open"},
 		fields=["name", "sunday_date", "service_time", "music_role", "member", "member_name", "reason", "declined_at"],
 		order_by="declined_at desc",
 	)
@@ -612,28 +648,27 @@ def get_board(month, year):
 		x["sunday_date"] = str(x["sunday_date"])
 		x["declined_at"] = str(x["declined_at"]) if x.get("declined_at") else None
 
-	month_load = {}
-	for (d, _svc), members in ctx.served.items():
-		if start <= d <= end:
-			for m in members:
-				month_load[m] = month_load.get(m, 0) + 1
-
 	services = []
-	for d in sundays:
+	for d in dates:
 		si = info.get(str(d)) or {}
 		for svc in SERVICES:
-			occ = (d, svc)
-			slots_here = ctx.slots.get(occ, {})
-			roles = list(settings["roles"][svc])
-			roles += [r for r in slots_here if r not in roles]
+			here = ctx.slots.get((d, svc), {})
+			used = set()
 			slots = []
-			for role in roles:
-				row = slots_here.get(role)
-				dec = next((x for x in open_declines if x["sunday_date"] == str(d) and _svc(x["service_time"]) == svc and x["music_role"] == role), None)
+			for role, n in slot_keys(settings, svc, here.keys()):
+				row = here.get((role, n))
+				dec = None
+				if not (row and row.member):
+					dec = next((x for x in open_declines if x["name"] not in used and x["sunday_date"] == str(d)
+					            and _svc(x["service_time"]) == svc and x["music_role"] == role), None)
+					if dec:
+						used.add(dec["name"])
 				lg = ctx.logs.get((row.member, d, svc)) if row and row.member else None
 				slots.append({
 					"role": role,
-					"required": role in settings["roles"][svc],
+					"slot_no": n,
+					"label": slot_label(role, n, settings, svc),
+					"required": n <= settings["counts"][svc].get(role, 0),
 					"row_name": row.name if row else None,
 					"member": row.member if row else None,
 					"member_name": ctx.name_of(row.member, row.member_name) if row else None,
@@ -658,6 +693,43 @@ def get_board(month, year):
 				"setlist": setlists.get(str(d)),
 				"slots": slots,
 			})
+	return services, open_declines
+
+
+@frappe.whitelist()
+def get_day(sunday_date):
+	"""One Sunday (both services) for its worship leader, a Music Team Leader or Admin."""
+	d = getdate(sunday_date)
+	perms.require_lead_or_leader(d)
+	ctx = Ctx(d, d)
+	services, _dec = _build_services(ctx, [d])
+	members = {}
+	for m in ctx.members:
+		hist = ctx.history(m["name"], (d, "Morning"))
+		un = ctx.unavailable(m["name"], d)
+		members[m["name"]] = {"needs_rest": ctx.needs_rest(hist), "away": bool(un)}
+	return {"date": str(d), "services": services, "members": members, "settings": {"service_times": ctx.settings["service_times"]}}
+
+
+@frappe.whitelist()
+def get_board(month, year):
+	"""A month of services with every slot, setlist and member stats (Music Team Leader / Admin)."""
+	perms.require_music_leader()
+	year = int(year)
+	mnum = _month_num(month)
+	sundays = _sundays(year, mnum)
+	start, end = date(year, mnum, 1), date(year, mnum, calendar.monthrange(year, mnum)[1])
+	ctx = Ctx(start, end)
+	settings = ctx.settings
+
+	sched = frappe.db.get_value("Ministry Schedule", {"month": month, "year": year}, ["name", "status", "published_on"], as_dict=True)
+	services, open_declines = _build_services(ctx, sundays)
+
+	month_load = {}
+	for (d, _svc_), members in ctx.served.items():
+		if start <= d <= end:
+			for m in members:
+				month_load[m] = month_load.get(m, 0) + 1
 
 	target = (sundays[0], "Morning") if sundays else (start, "Morning")
 	members = []
@@ -690,13 +762,14 @@ def get_board(month, year):
 
 
 @frappe.whitelist()
-def slot_candidates(sunday_date, service_time, music_role):
-	"""Ranked members for one slot (Assign modal)."""
-	perms.require_lead_or_leader(sunday_date, service_time)
+def slot_candidates(sunday_date, service_time, music_role, slot_no=1):
+	"""Ranked members for one slot (Assign sheet)."""
+	perms.require_lead_or_leader(sunday_date)
 	d = getdate(sunday_date)
 	occ = (d, _svc(service_time))
 	ctx = Ctx(d, d)
-	current = (ctx.slots.get(occ, {}).get(music_role) or {}).get("member")
+	row = ctx.slots.get(occ, {}).get((music_role, cint(slot_no) or 1))
+	current = row.member if row else None
 	if current:
 		ctx.served.get(occ, {}).pop(current, None)
 	month_load = {}
@@ -708,18 +781,21 @@ def slot_candidates(sunday_date, service_time, music_role):
 
 
 @frappe.whitelist()
-def assign_slot(sunday_date, service_time, music_role, member=None):
-	"""Set or clear one slot. Music Team Leader / Admin on any service; the
-	service's worship leader on their own lineup (not the Worship Lead slot)."""
+def assign_slot(sunday_date, service_time, music_role, member=None, slot_no=1):
+	"""Set or clear one slot. Music Team Leader / Admin on any date; whoever leads
+	worship that Sunday (morning or evening) on both services that day, except
+	the Worship Lead slots themselves."""
 	d = getdate(sunday_date)
 	svc = _svc(service_time)
+	n = cint(slot_no) or 1
 	if not perms.is_music_leader():
-		perms.require_lead_or_leader(d, svc)
+		perms.require_lead_or_leader(d)
 		if music_role == perms.LEAD_ROLE:
 			frappe.throw("Only a Music Team Leader can change who leads worship.", frappe.PermissionError)
 	doc = _ensure_schedule(MONTHS[d.month - 1], d.year)
-	row = _find_row(doc, d, svc, music_role)
+	row = _find_row(doc, d, svc, music_role, n)
 	previous = row.member if row else None
+	label = f"{music_role}{f' {n}' if n > 1 else ''}"
 	if not member:
 		if row:
 			doc.remove(row)
@@ -730,24 +806,24 @@ def assign_slot(sunday_date, service_time, music_role, member=None):
 		if music_role == perms.LEAD_ROLE and not next(
 			(m["can_lead_worship"] for m in _roster() if m["name"] == member), False
 		):
-			frappe.throw(f"{_full_name(member)} isn't a Worship Leader. The administrator grants that in Role assignments.")
+			frappe.throw(f"{_full_name(member)} isn't a Worship Leader. The administrator sets that in Team & KPIs.")
 		for other in doc.assignments or []:
 			if (other is not row and str(other.sunday_date) == str(d) and _svc(other.service_time) == svc
 					and other.member == member and other.music_role):
 				frappe.throw(f"{_full_name(member)} is already on the {svc.lower()} service as {other.music_role}.")
 		vals = {"member": member, "member_name": _full_name(member), "confirmed": 0, "confirmed_on": None,
-		        "auto_filled_from": None, "auto_filled_from_name": None}
+		        "auto_filled_from": None, "auto_filled_from_name": None, "slot_no": n}
 		if row:
 			row.update(vals)
 		else:
 			doc.append("assignments", {"sunday_date": str(d), "ministry": MUSIC_MINISTRY, "service_time": svc,
 			                           "music_role": music_role, **vals})
 		doc.save(ignore_permissions=True)
-		# Assigning someone resolves an open decline on that slot.
-		for n in frappe.get_all("Schedule Decline", filters={"sunday_date": d, "service_time": svc, "music_role": music_role, "status": "open"}, pluck="name"):
-			frappe.db.set_value("Schedule Decline", n, "status", "filled")
+		# Assigning someone resolves one open decline on that role.
+		for dn in frappe.get_all("Schedule Decline", filters={"sunday_date": d, "service_time": svc, "music_role": music_role, "status": "open"}, pluck="name", limit=1):
+			frappe.db.set_value("Schedule Decline", dn, "status", "filled")
 		if doc.status == "Published":
-			alert_members([member], f"You're on {music_role} · {_fmt_date(d)} {svc}",
+			alert_members([member], f"You're on {label} · {_fmt_date(d)} {svc}",
 			              "Open My Schedule to accept.", "assignment", "/music/me")
 	_emit("assignment_set", {"sunday_date": str(d), "service_time": svc, "music_role": music_role, "member": member})
 	return {"ok": True}
@@ -775,24 +851,22 @@ def _auto_assign(month, year, only=None, overwrite=False):
 			occ = (d, svc)
 			if only and (str(only[0]) != str(d) or only[1] != svc):
 				continue
-			for role in ctx.settings["roles"][svc]:
-				row = _find_row(doc, d, svc, role)
+			for role, n in slot_keys(ctx.settings, svc):
+				row = _find_row(doc, d, svc, role, n)
 				if row and row.member and not overwrite:
 					continue
 				choice = None
 				if same and svc == "Evening":
-					am = ctx.slots.get((d, "Morning"), {}).get(role)
-					am_member = (am or {}).get("member") if am else None
-					if not am_member:
-						am_row = _find_row(doc, d, "Morning", role)
-						am_member = am_row.member if am_row else None
-					if am_member and am_member not in ctx.served.get(occ, {}) and not ctx.unavailable(am_member, d):
+					am_row = _find_row(doc, d, "Morning", role, n)
+					am_member = am_row.member if am_row else None
+					if (am_member and am_member not in ctx.served.get(occ, {}) and not ctx.unavailable(am_member, d)
+							and (role != perms.LEAD_ROLE or ctx.can_lead(am_member))):
 						choice = {"member": am_member, "full_name": _full_name(am_member)}
 				if not choice:
 					choice = ctx.best(role, occ, month_load=month_load)
 				if not choice:
 					continue
-				vals = {"member": choice["member"], "member_name": choice["full_name"], "confirmed": 0,
+				vals = {"member": choice["member"], "member_name": choice["full_name"], "confirmed": 0, "slot_no": n,
 				        "confirmed_on": None, "auto_filled_from": None, "auto_filled_from_name": None}
 				if row:
 					row.update(vals)
@@ -800,9 +874,10 @@ def _auto_assign(month, year, only=None, overwrite=False):
 					doc.append("assignments", {"sunday_date": str(d), "ministry": MUSIC_MINISTRY,
 					                           "service_time": svc, "music_role": role, **vals})
 				ctx.assign_local(occ, role, choice["member"])
-				ctx.slots.setdefault(occ, {})[role] = frappe._dict(member=choice["member"])
+				ctx.slots.setdefault(occ, {})[(role, n)] = frappe._dict(member=choice["member"], slot_no=n)
 				month_load[choice["member"]] = month_load.get(choice["member"], 0) + 1
-				fills.append({"date": str(d), "service": svc, "role": role, "member": choice["member"], "member_name": choice["full_name"]})
+				fills.append({"date": str(d), "service": svc, "role": slot_label(role, n, ctx.settings, svc),
+				              "member": choice["member"], "member_name": choice["full_name"]})
 	if fills:
 		doc.save(ignore_permissions=True)
 	return doc, fills
@@ -1042,11 +1117,13 @@ def get_my_dashboard(member=None):
 		leading = r.music_role == perms.LEAD_ROLE
 		lineup = []
 		here = ctx.slots.get(occ, {})
-		for role in list(settings["roles"][r.service_time]) + [x for x in here if x not in settings["roles"][r.service_time]]:
-			x = here.get(role)
+		for role, n in slot_keys(settings, r.service_time, here.keys()):
+			x = here.get((role, n))
 			lg = ctx.logs.get((x.member, r.sunday_date, r.service_time)) if x and x.member else None
 			lineup.append({
 				"role": role,
+				"slot_no": n,
+				"label": slot_label(role, n, settings, r.service_time),
 				"member": x.member if x else None,
 				"member_name": ctx.name_of(x.member, x.member_name) if x else None,
 				"status": ("accepted" if x.confirmed else "assigned") if x and x.member else "open",
@@ -1060,6 +1137,7 @@ def get_my_dashboard(member=None):
 			"service": r.service_time,
 			"time": settings["service_times"][r.service_time],
 			"role": r.music_role,
+			"role_label": slot_label(r.music_role, cint(r.slot_no) or 1, settings, r.service_time),
 			"status": "accepted" if r.confirmed else "assigned",
 			"auto_filled_from_name": r.auto_filled_from_name,
 			"published": status_by_sched.get(r.parent) == "Published",
@@ -1133,7 +1211,7 @@ def get_team_kpis():
 
 @frappe.whitelist()
 def log_attendance(member, sunday_date, service_time, outcome, notes="", music_role=None):
-	perms.require_lead_or_leader(sunday_date, service_time)
+	perms.require_lead_or_leader(sunday_date)
 	if outcome not in OUTCOMES:
 		frappe.throw("Unknown outcome.")
 	d = getdate(sunday_date)
@@ -1154,7 +1232,7 @@ def log_attendance(member, sunday_date, service_time, outcome, notes="", music_r
 
 @frappe.whitelist()
 def clear_attendance(member, sunday_date, service_time):
-	perms.require_lead_or_leader(sunday_date, service_time)
+	perms.require_lead_or_leader(sunday_date)
 	name = frappe.db.get_value("Music Attendance Log", {"member": member, "sunday_date": getdate(sunday_date), "service_time": _svc(service_time)})
 	if name:
 		frappe.delete_doc("Music Attendance Log", name, ignore_permissions=True)

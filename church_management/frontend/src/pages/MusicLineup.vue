@@ -127,7 +127,7 @@ async function unpublish() {
 }
 
 async function logAttendance(svc, slot, outcome) {
-  const key = svc.key + slot.role;
+  const key = svc.key + slot.role + slot.slot_no;
   busy[key] = true;
   try {
     if (slot.attendance === outcome) {
@@ -146,7 +146,7 @@ async function logAttendance(svc, slot, outcome) {
 
 function openAssign(svc, slot) {
   if (!session.isLeader || svc.is_past) return;
-  assigning.value = { date: svc.date, service: svc.service, time: svc.time, role: slot.role, member: slot.member };
+  assigning.value = { date: svc.date, service: svc.service, time: svc.time, role: slot.role, slot_no: slot.slot_no, label: slot.label, member: slot.member };
 }
 
 const ATTEND = [
@@ -325,7 +325,7 @@ function attendanceSummary(day) {
             </div>
 
             <ul class="space-y-1.5">
-              <li v-for="sl in svc.slots" :key="sl.role">
+              <li v-for="sl in svc.slots" :key="sl.role + sl.slot_no">
                 <div
                   class="group flex items-center gap-3 rounded-2xl p-2 pr-3 transition"
                   :class="[
@@ -340,7 +340,7 @@ function attendanceSummary(day) {
                   <template v-if="sl.member">
                     <MusicAvatar :id="sl.member" :name="sl.member_name" :size="34" />
                     <span class="min-w-0 flex-1">
-                      <span class="block text-[11px] font-bold uppercase tracking-wide text-stone-500">{{ sl.role }}</span>
+                      <span class="block text-[11px] font-bold uppercase tracking-wide text-stone-500">{{ sl.label }}</span>
                       <span class="flex items-center gap-1.5">
                         <span class="truncate text-sm font-semibold text-stone-900">{{ sl.member_name }}</span>
                         <span v-if="memberInfo[sl.member]?.needs_rest && !svc.is_past" class="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" title="Needs rest" />
@@ -354,7 +354,7 @@ function attendanceSummary(day) {
                           v-for="a in ATTEND" :key="a.id"
                           class="rounded-lg px-2 py-1 text-[11px] font-bold transition disabled:opacity-50"
                           :class="sl.attendance === a.id ? a.on : a.off"
-                          :disabled="busy[svc.key + sl.role]"
+                          :disabled="busy[svc.key + sl.role + sl.slot_no]"
                           :aria-pressed="sl.attendance === a.id"
                           @click="logAttendance(svc, sl, a.id)"
                         >{{ a.label }}</button>
@@ -365,7 +365,7 @@ function attendanceSummary(day) {
                   <template v-else>
                     <span class="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border-2 border-dashed border-rose-300 text-rose-400">+</span>
                     <span class="min-w-0 flex-1">
-                      <span class="block text-[11px] font-bold uppercase tracking-wide text-stone-500">{{ sl.role }}</span>
+                      <span class="block text-[11px] font-bold uppercase tracking-wide text-stone-500">{{ sl.label }}</span>
                       <span class="block text-sm font-semibold text-rose-700">{{ sl.decline ? `Open — ${sl.decline.member_name} declined` : "Open" }}</span>
                     </span>
                     <span v-if="!svc.is_past && session.isLeader" class="text-xs font-bold text-rose-700 opacity-0 transition group-hover:opacity-100">Assign</span>

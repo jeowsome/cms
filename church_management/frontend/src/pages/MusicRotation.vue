@@ -34,12 +34,17 @@ function touch() {
 }
 function toggleRole(svc, role) {
   const list = s.value.roles[svc];
-  const i = list.indexOf(role);
-  if (i >= 0) list.splice(i, 1);
-  else list.splice(s.value.all_roles.indexOf(role), 0, role);
-  s.value.roles[svc] = s.value.all_roles.filter((r) => list.includes(r));
+  const on = !list.includes(role);
+  s.value.roles[svc] = s.value.all_roles.filter((r) => (r === role ? on : list.includes(r)));
+  if (on && !s.value.counts[svc][role]) s.value.counts[svc][role] = role === "Back Up Singer" ? 2 : 1;
   touch();
 }
+function setCount(svc, role, delta) {
+  const c = s.value.counts[svc];
+  c[role] = Math.max(1, Math.min(4, (c[role] || 1) + delta));
+  touch();
+}
+const slotTotal = (svc) => s.value.roles[svc].reduce((n, r) => n + (s.value.counts[svc][r] || 1), 0);
 
 async function save() {
   saving.value = true;
@@ -53,6 +58,7 @@ async function save() {
         max_consecutive_before_rest: v.max_consecutive_before_rest,
         auto_fill_on_decline: v.auto_fill_on_decline,
         roles: v.roles,
+        counts: v.counts,
         practice_weekday: v.practice_weekday,
         practice_time: v.practice_time,
         practice_location: v.practice_location,
@@ -151,9 +157,9 @@ const practiceTimeInput = computed({
                 <p class="text-[11px] font-bold uppercase tracking-[0.14em]" :class="svc === 'Morning' ? 'text-rose-700' : 'text-stone-600'">Every Sunday · {{ fmtTime(s.service_times[svc]) }}</p>
                 <h2 class="font-display text-lg font-bold text-stone-900">{{ svc }} worship</h2>
               </div>
-              <span class="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-600">{{ s.roles[svc].length }} roles</span>
+              <span class="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-600">{{ slotTotal(svc) }} people</span>
             </div>
-            <p class="mt-1 text-sm text-stone-500">Roles every {{ svc.toLowerCase() }} lineup needs. Auto-assign fills these.</p>
+            <p class="mt-1 text-sm text-stone-500">Roles every {{ svc.toLowerCase() }} lineup needs, and how many of each. Auto-assign fills these.</p>
             <div class="mt-3 flex flex-wrap gap-2">
               <button
                 v-for="r in s.all_roles" :key="r"
@@ -162,6 +168,16 @@ const practiceTimeInput = computed({
                 :aria-pressed="s.roles[svc].includes(r)"
                 @click="toggleRole(svc, r)"
               >{{ r }}</button>
+            </div>
+            <div class="mt-4 divide-y divide-stone-100 rounded-2xl bg-stone-50/80 ring-1 ring-stone-100">
+              <div v-for="r in s.roles[svc]" :key="r" class="flex items-center justify-between gap-3 px-3 py-2">
+                <span class="text-sm font-semibold text-stone-800">{{ r }}</span>
+                <div class="flex items-center rounded-xl bg-white p-0.5 ring-1 ring-stone-200">
+                  <button class="h-7 w-7 rounded-lg font-bold text-stone-600 hover:bg-stone-100 disabled:opacity-30" :disabled="(s.counts[svc][r] || 1) <= 1" :aria-label="`Fewer ${r}`" @click="setCount(svc, r, -1)">−</button>
+                  <span class="w-7 text-center text-sm font-bold text-stone-900">{{ s.counts[svc][r] || 1 }}</span>
+                  <button class="h-7 w-7 rounded-lg font-bold text-stone-600 hover:bg-stone-100 disabled:opacity-30" :disabled="(s.counts[svc][r] || 1) >= 4" :aria-label="`More ${r}`" @click="setCount(svc, r, 1)">+</button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -181,7 +197,7 @@ const practiceTimeInput = computed({
               </label>
               <label class="block">
                 <span class="mb-1 block text-xs font-semibold text-stone-600">Where</span>
-                <input v-model="s.practice_location" class="cm-field" placeholder="Sanctuary" @input="touch" />
+                <input v-model="s.practice_location" class="cm-field" placeholder="Church" @input="touch" />
               </label>
             </div>
           </div>

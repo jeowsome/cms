@@ -14,7 +14,7 @@ import DeclineSheet from "@/components/music/DeclineSheet.vue";
 import SwapSheet from "@/components/music/SwapSheet.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
 import PlanSheet from "@/components/music/PlanSheet.vue";
-import AssignSheet from "@/components/music/AssignSheet.vue";
+import DaySheet from "@/components/music/DaySheet.vue";
 
 const API = "church_management.api.music_schedule.";
 const session = useSessionStore();
@@ -25,7 +25,7 @@ const declining = ref(null);
 const swapping = ref(null);
 const received = ref([]);
 const planning = ref(null);
-const managing = ref(null);
+const dayOpen = ref(null);
 const sent = ref([]);
 
 const member = computed(() => data.value?.member);
@@ -116,24 +116,6 @@ async function cancelSwap(r) {
     await call("church_management.api.music_team.cancel_swap", { name: r.name });
     toast({ title: "Swap request cancelled", tone: "info" });
     load();
-  } catch (e) {
-    toastError(e);
-  }
-}
-
-// Worship leader tools for the services they lead.
-function manage(s, l) {
-  managing.value = { date: s.date, service: s.service, time: s.time, role: l.role, member: l.member };
-}
-async function attend(s, { slot, outcome }) {
-  try {
-    if (slot.attendance === outcome) {
-      await call(API + "clear_attendance", { member: slot.member, sunday_date: s.date, service_time: s.service });
-      slot.attendance = null;
-    } else {
-      await call(API + "log_attendance", { member: slot.member, sunday_date: s.date, service_time: s.service, outcome, music_role: slot.role });
-      slot.attendance = outcome;
-    }
   } catch (e) {
     toastError(e);
   }
@@ -262,7 +244,7 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
           @decline="declining = s"
           @swap="swapping = s"
           @plan="planning = s"
-          @manage="(l) => manage(s, l)"
+          @lineup="dayOpen = s.date"
         />
         <div v-if="!services.length" class="rounded-3xl border-2 border-dashed border-stone-300 p-10 text-center">
           <p class="font-semibold text-stone-700">Nothing scheduled yet</p>
@@ -274,19 +256,19 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
       <section v-if="ledRecent.length" class="space-y-3">
         <div>
           <h2 class="font-display text-lg font-bold text-stone-900">Services you led</h2>
-          <p class="text-sm text-stone-500">Mark anyone who came late or didn't come. It feeds the team's reliability scores.</p>
+          <p class="text-sm text-stone-500">Mark anyone who came late or was absent. It feeds the team's reliability scores.</p>
         </div>
         <MemberServiceCard
           v-for="s in ledRecent"
           :key="'led' + s.row_name"
           :svc="s"
-          @attend="(e) => attend(s, e)"
+          @lineup="dayOpen = s.date"
         />
       </section>
     </div>
 
     <PlanSheet v-if="planning" :day="planning" @close="planning = null; load()" @done="load" />
-    <AssignSheet v-if="managing" :item="managing" @close="managing = null" @done="load" />
+    <DaySheet v-if="dayOpen" :date="dayOpen" @close="dayOpen = null; load()" />
     <DeclineSheet v-if="declining" :item="declining" @close="declining = null" @done="load" @swap="swapping = declining" />
     <SwapSheet v-if="swapping && member" :item="swapping" :member="member.name" @close="swapping = null" @done="load" />
   </div>

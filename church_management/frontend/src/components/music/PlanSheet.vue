@@ -60,7 +60,7 @@ async function save() {
       </label>
       <label class="block">
         <span class="mb-1 block text-xs font-semibold text-stone-600">Where</span>
-        <input v-model="location" class="cm-field" placeholder="Sanctuary" />
+        <input v-model="location" class="cm-field" placeholder="Church" />
       </label>
     </div>
     <label class="mt-3 block">

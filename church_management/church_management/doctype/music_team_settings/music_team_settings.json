@@ -77,13 +77,13 @@
   },
   {
    "fieldname": "morning_roles",
-   "fieldtype": "Table MultiSelect",
+   "fieldtype": "Table",
    "label": "Morning service roles",
    "options": "Music Service Role"
   },
   {
    "fieldname": "evening_roles",
-   "fieldtype": "Table MultiSelect",
+   "fieldtype": "Table",
    "label": "Evening service roles",
    "options": "Music Service Role"
   },
@@ -109,12 +109,12 @@
    "fieldname": "practice_location",
    "fieldtype": "Data",
    "label": "Practice location",
-   "default": "Sanctuary"
+   "default": "Church"
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-17 18:30:00.000000",
+ "modified": "2026-12-17 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Church Management",
  "name": "Music Team Settings",

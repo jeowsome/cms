@@ -7,7 +7,7 @@ import { fmtDate, fmtTime, KIND_LABELS } from "@/utils/musicFormat";
 import MusicSheet from "@/components/music/MusicSheet.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
 
-const props = defineProps({ item: { type: Object, required: true } }); // {date, service, time, role, member}
+const props = defineProps({ item: { type: Object, required: true } }); // {date, service, time, role, slot_no, label, member}
 const emit = defineEmits(["close", "done"]);
 const API = "church_management.api.music_schedule.";
 
@@ -19,7 +19,7 @@ const showAll = ref(false);
 
 onMounted(async () => {
   try {
-    const r = await call(API + "slot_candidates", { sunday_date: props.item.date, service_time: props.item.service, music_role: props.item.role });
+    const r = await call(API + "slot_candidates", { sunday_date: props.item.date, service_time: props.item.service, music_role: props.item.role, slot_no: props.item.slot_no || 1 });
     list.value = r.candidates || [];
   } catch (e) {
     toastError(e);
@@ -40,7 +40,7 @@ const best = computed(() => list.value.find((c) => c.eligible)?.member);
 async function pick(member) {
   busy.value = member || "clear";
   try {
-    await call(API + "assign_slot", { sunday_date: props.item.date, service_time: props.item.service, music_role: props.item.role, member: member || "" });
+    await call(API + "assign_slot", { sunday_date: props.item.date, service_time: props.item.service, music_role: props.item.role, slot_no: props.item.slot_no || 1, member: member || "" });
     toast(member ? { title: `${list.value.find((c) => c.member === member)?.full_name} on ${props.item.role}` } : { title: "Slot cleared", tone: "info" });
     emit("done");
     emit("close");
@@ -55,7 +55,7 @@ async function pick(member) {
 <template>
   <MusicSheet
     :eyebrow="`${fmtDate(item.date)} · ${item.service} ${fmtTime(item.time)}`"
-    :title="`Who plays ${item.role}?`"
+    :title="`Who plays ${item.label || item.role}?`"
     subtitle="Ranked: rested first, then shortest streak, fewest slots this month, preferred role and reliability."
     @close="emit('close')"
   >
