@@ -45,6 +45,19 @@ function back() {
   else router.push("/music/songs");
 }
 
+const duplicating = ref(false);
+async function duplicate() {
+  duplicating.value = true;
+  try {
+    const name = await store.duplicate(song.value.name);
+    router.push(`/music/songs/${encodeURIComponent(name)}/edit`);
+  } catch (e) {
+    window.alert(e.message || "Could not duplicate this song.");
+  } finally {
+    duplicating.value = false;
+  }
+}
+
 async function setShare(enabled) {
   const r = await call(store.API + "set_song_share", { name: song.value.name, enabled: enabled ? 1 : 0 });
   song.value = { ...song.value, ...r };
@@ -77,6 +90,13 @@ async function setShare(enabled) {
           class="h-8 px-2.5 rounded-lg hover:bg-white/10 flex items-center text-xs font-bold"
         >PDF</a>
         <button v-if="canEdit" class="h-8 px-2.5 rounded-lg hover:bg-white/10 text-xs font-bold" @click="shareOpen = true">Share</button>
+        <button
+          v-if="canEdit"
+          class="h-8 px-2.5 rounded-lg hover:bg-white/10 text-xs font-bold disabled:opacity-50"
+          :disabled="duplicating"
+          title="Make an editable copy, e.g. for a new version"
+          @click="duplicate"
+        >{{ duplicating ? "Copying…" : "Duplicate" }}</button>
         <button
           v-if="canEdit"
           class="h-8 px-3 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold"

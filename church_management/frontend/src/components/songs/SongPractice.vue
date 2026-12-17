@@ -39,6 +39,8 @@ const capoBySong = ref({});
 const scroller = ref(null);
 const scrolling = ref(false);
 const showNotes = ref(true);
+// Arrangement notes are stored one per line and shown as pills.
+const noteList = computed(() => (props.song.notes || "").split("\n").map((n) => n.trim()).filter(Boolean));
 
 const baseKey = computed(() => props.song.song_key || firstChord(props.song.chart));
 const keyIsGuessed = computed(() => !props.song.song_key && !!baseKey.value);
@@ -244,12 +246,18 @@ const btn = computed(() =>
 
         <div
           v-if="(setlistNotes || song.notes) && showNotes"
-          class="mt-4 rounded-xl px-4 py-3 text-[13px] whitespace-pre-line relative"
+          class="mt-4 rounded-xl px-4 py-3 text-[13px] relative"
           :class="dark ? 'bg-ink-800 text-ink-200' : 'bg-amber-50 text-amber-900 ring-1 ring-amber-100'"
         >
           <button class="absolute top-2 right-3 text-xs opacity-60 hover:opacity-100" aria-label="Hide notes" @click="showNotes = false">✕</button>
           <div v-if="setlistNotes"><span class="font-bold">This service:</span> {{ setlistNotes }}</div>
-          <div v-if="song.notes" :class="setlistNotes ? 'mt-1' : ''">{{ song.notes }}</div>
+          <div v-if="noteList.length" class="flex flex-wrap gap-1.5" :class="setlistNotes ? 'mt-2' : 'pr-5'">
+            <span
+              v-for="(n, i) in noteList" :key="i"
+              class="px-2.5 py-0.5 rounded-full text-[12px] font-semibold"
+              :class="dark ? 'bg-ink-700 text-ink-100' : 'bg-white text-amber-900 ring-1 ring-amber-200'"
+            >{{ n }}</span>
+          </div>
         </div>
 
         <div class="mt-6">

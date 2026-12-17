@@ -3,16 +3,17 @@
  * Create / edit a song (Worship Leader). The chart is ChordPro text with a
  * live preview; pasting "chords above lyrics" converts it automatically.
  */
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import { useWindowSize } from "@vueuse/core";
 import { call } from "@/composables/useFrappeApi";
 import { useSongsStore } from "@/stores/songs";
-import { MAJOR_KEYS, MINOR_KEYS, diatonicChords, firstChord } from "@/utils/chords";
+import { MAJOR_KEYS, MINOR_KEYS, diatonicChords, firstChord, parseChart } from "@/utils/chords";
 import MusicHeader from "@/components/MusicHeader.vue";
 import ChordChart from "@/components/songs/ChordChart.vue";
 import TagPicker from "@/components/songs/TagPicker.vue";
 import ChordPlacer from "@/components/songs/ChordPlacer.vue";
+import NotePills from "@/components/songs/NotePills.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -44,10 +45,18 @@ const editMode = ref("text");
 
 const SECTIONS = ["Intro", "Verse 1", "Verse 2", "Pre-Chorus", "Chorus", "Bridge", "Interlude", "Outro"];
 
-onMounted(async () => {
-  store.loadTags().catch(() => {});
+onMounted(() => store.loadTags().catch(() => {}));
+
+// Load on open, and again when the URL switches to another song (e.g. after
+// "Duplicate", which reuses this page for the copy).
+async function loadSong() {
+  if (!["SongEdit", "SongNew"].includes(route.name)) return; // navigating away
+  error.value = "";
+  confirmDelete.value = false;
   if (isNew.value) {
+    form.value = blank();
     saved.value = JSON.stringify(form.value);
+    editMode.value = "text";
     return;
   }
   loading.value = true;
@@ -55,18 +64,29 @@ onMounted(async () => {
     const s = await call(store.API + "get_song", { name: route.params.name });
     form.value = { ...blank(), ...s, tags: (s.tags || []).map((t) => t.name) };
     saved.value = JSON.stringify(form.value);
-    if (form.value.chart.trim()) editMode.value = "tap";
-    if (s.source_pdf && s.needs_review) rightPane.value = "pdf";
+    editMode.value = form.value.chart.trim() ? "tap" : "text";
+    rightPane.value = s.source_pdf && s.needs_review ? "pdf" : "preview";
   } catch (e) {
     error.value = e.message || "Could not load this song.";
   } finally {
     loading.value = false;
   }
-});
+}
+watch(() => route.params.name, loadSong, { immediate: true });
+
 
 const dirty = computed(() => saved.value && JSON.stringify(form.value) !== saved.value);
 onBeforeRouteLeave(() => {
   if (dirty.value && !saving.value) return window.confirm("Leave without saving your changes?");
+});
+
+// Section labels in chart order ("Stanza 1", "Chorus", …) for note suggestions.
+const sectionLabels = computed(() => {
+  const out = [];
+  for (const line of parseChart(form.value.chart)) {
+    if (line.type === "section" && line.text && !out.includes(line.text)) out.push(line.text);
+  }
+  return out;
 });
 
 const paletteKey = computed(() => form.value.song_key || firstChord(form.value.chart) || "C");
@@ -135,6 +155,22 @@ async function save(markReviewed = false) {
     router.replace(`/music/songs/${encodeURIComponent(s.name)}`);
   } catch (e) {
     error.value = e.message || "Could not save.";
+  } finally {
+    saving.value = false;
+  }
+}
+
+// Copy the saved song and open the copy; this song stays as it is.
+async function duplicate() {
+  if (dirty.value && !window.confirm("Your unsaved changes stay on this song and won't be in the copy. Continue?")) return;
+  saving.value = true;
+  error.value = "";
+  try {
+    const name = await store.duplicate(form.value.name);
+    saved.value = ""; // leaving on purpose; no "unsaved changes" prompt
+    router.push(`/music/songs/${encodeURIComponent(name)}/edit`);
+  } catch (e) {
+    error.value = e.message || "Could not duplicate this song.";
   } finally {
     saving.value = false;
   }
@@ -318,8 +354,8 @@ const label = "text-[10px] font-black uppercase tracking-widest text-ink-400";
         <!-- More -->
         <section class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label :class="label" for="song-notes">Arrangement notes</label>
-            <textarea id="song-notes" v-model="form.notes" rows="3" :class="input" class="mt-1" placeholder="e.g. Intro on keys only; chorus twice at the end" />
+            <div :class="label" class="mb-1">Arrangement notes</div>
+            <NotePills v-model="form.notes" :sections="sectionLabels" />
           </div>
           <div class="space-y-4">
             <div>
@@ -339,7 +375,13 @@ const label = "text-[10px] font-black uppercase tracking-widest text-ink-400";
             <button class="px-3 py-1.5 text-xs font-bold bg-rose-700 text-white rounded-lg" :disabled="saving" @click="remove">Delete song</button>
             <button class="text-xs text-ink-500 hover:underline" @click="confirmDelete = false">Keep</button>
           </template>
-          <button v-else class="text-xs font-semibold text-ink-400 hover:text-rose-700" @click="confirmDelete = true">Delete this song…</button>
+          <template v-else>
+            <button class="text-xs font-semibold text-ink-600 hover:text-rose-700 disabled:opacity-50" :disabled="saving" @click="duplicate">
+              Duplicate as a new version…
+            </button>
+            <span class="text-ink-200">·</span>
+            <button class="text-xs font-semibold text-ink-400 hover:text-rose-700" @click="confirmDelete = true">Delete this song…</button>
+          </template>
         </div>
       </div>
     </div>

@@ -302,19 +302,34 @@ function chipPos(rowIndex, c) {
                 class="absolute top-0 h-full flex items-end pointer-events-none text-rose-400/80 font-bold"
                 :style="{ left: hover.pos + 'ch' }"
               >{{ armed || "+" }}</span>
-              <button
+              <span
                 v-for="c in row.chords" :key="c.pos"
-                type="button"
-                class="chip absolute -ml-[3px] px-[3px] rounded-md font-bold leading-[1.35] touch-none select-none"
-                :class="drag && drag.row === i && drag.from === c.pos ? 'bg-rose-600 text-white shadow-lg z-10' : 'text-rose-700 bg-rose-100/80 hover:bg-rose-200'"
+                class="group/chip absolute -ml-[3px]"
+                :class="drag && drag.row === i && drag.from === c.pos ? 'z-10' : 'hover:z-10'"
                 :style="{ left: chipPos(i, c) + 'ch', bottom: tiers(row, i).of[c.pos] * 1.55 + 'em' }"
-                :aria-label="`Chord ${c.chord}. Tap to change, drag to move.`"
-                @pointerdown="onChipDown($event, i, c)"
-                @pointermove="onChipMove"
-                @pointerup="onChipUp($event, i, c)"
-                @pointercancel="drag = null"
-                @click.stop.prevent
-              >{{ c.chord }}</button>
+              >
+                <button
+                  type="button"
+                  class="chip block px-[3px] rounded-md font-bold leading-[1.35] touch-none select-none"
+                  :class="drag && drag.row === i && drag.from === c.pos ? 'bg-rose-600 text-white shadow-lg' : 'text-rose-700 bg-rose-100/80 group-hover/chip:bg-rose-200'"
+                  :aria-label="`Chord ${c.chord}. Tap to change, drag to move.`"
+                  @pointerdown="onChipDown($event, i, c)"
+                  @pointermove="onChipMove"
+                  @pointerup="onChipUp($event, i, c)"
+                  @pointercancel="drag = null"
+                  @click.stop.prevent
+                >{{ c.chord }}</button>
+                <!-- Remove: shows on hover (desktop); on touch, tap the chord → Remove -->
+                <button
+                  v-if="!drag"
+                  type="button"
+                  class="remove-x absolute -top-2 -right-2 w-4 h-4 rounded-full bg-ink-800 text-white font-sans text-[10px] leading-none flex items-center justify-center shadow opacity-0 group-hover/chip:opacity-100 focus:opacity-100 hover:bg-rose-700 transition-opacity"
+                  :aria-label="`Remove ${c.chord}`"
+                  title="Remove chord"
+                  @pointerdown.stop
+                  @click.stop="setChord(i, c.pos, '')"
+                >✕</button>
+              </span>
             </div>
             <!-- lyric -->
             <div
@@ -380,5 +395,9 @@ function chipPos(rowIndex, c) {
 }
 .chip {
   font-family: inherit;
+}
+/* No hover on touch screens: keep the × hidden there (the picker has Remove). */
+@media (hover: none) {
+  .remove-x { display: none; }
 }
 </style>

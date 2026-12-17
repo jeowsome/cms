@@ -36,5 +36,31 @@ export const useSongsStore = defineStore("songs", () => {
     return q.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
   }
 
-  return { songs, tags, loaded, loading, tagColor, load, loadTags, matches, API };
+  /**
+   * Copy a song (lyrics, chords, key, tags, notes) as "<title> (copy)" and
+   * return the new song's name. The original is not touched.
+   */
+  async function duplicate(name) {
+    const src = await call(API + "get_song", { name });
+    const copy = await call(API + "save_song", {
+      data: {
+        title: `${src.title} (copy)`,
+        language: src.language,
+        artist: src.artist,
+        song_key: src.song_key,
+        tempo: src.tempo,
+        time_signature: src.time_signature,
+        chart: src.chart,
+        notes: src.notes,
+        youtube_url: src.youtube_url,
+        source_pdf: src.source_pdf,
+        needs_review: src.needs_review,
+        tags: (src.tags || []).map((t) => t.name),
+      },
+    });
+    load(true).catch(() => {});
+    return copy.name;
+  }
+
+  return { songs, tags, loaded, loading, tagColor, load, loadTags, matches, duplicate, API };
 });
