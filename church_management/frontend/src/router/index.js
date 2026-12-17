@@ -56,6 +56,16 @@ const routes = [
   { path: "/music/registrations", name: "MusicRegistrations", component: () => import("@/pages/MusicRegistrations.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
   { path: "/music/worship", name: "MusicWorship", component: () => import("@/pages/MusicWorship.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresWorshipLeader: true } },
   { path: "/music/profile", name: "MusicProfile", component: () => import("@/pages/MusicProfile.vue"), meta: { requiresAuth: true, requiresMusic: true } },
+  // Song library + practice views. Practice pages are full-screen (no chrome).
+  { path: "/music/songs", name: "SongLibrary", component: () => import("@/pages/SongLibrary.vue"), meta: { requiresAuth: true, requiresMusic: true } },
+  { path: "/music/songs/import", name: "SongImport", component: () => import("@/pages/SongImport.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresWorshipLeader: true } },
+  { path: "/music/songs/new", name: "SongNew", component: () => import("@/pages/SongEditor.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresWorshipLeader: true } },
+  { path: "/music/songs/:name/edit", name: "SongEdit", component: () => import("@/pages/SongEditor.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresWorshipLeader: true } },
+  { path: "/music/songs/:name", name: "SongView", component: () => import("@/pages/SongView.vue"), meta: { requiresAuth: true, requiresMusic: true, chrome: false } },
+  { path: "/music/setlist/:name", name: "SetlistView", component: () => import("@/pages/SetlistView.vue"), meta: { requiresAuth: true, requiresMusic: true, chrome: false } },
+  // Public share links (served by www/songs.html; only items with sharing on).
+  { path: "/shared/song/:token", name: "SharedSong", component: () => import("@/pages/SongView.vue"), props: { publicView: true }, meta: { public: true, chrome: false } },
+  { path: "/shared/setlist/:token", name: "SharedSetlist", component: () => import("@/pages/SetlistView.vue"), props: { publicView: true }, meta: { public: true, chrome: false } },
   { path: "/music/change-password", name: "ChangePassword", component: () => import("@/pages/ChangePassword.vue"), meta: { requiresAuth: true, chrome: false } },
 
   // Admin / access management — Music Team Leader, Donation Admin (Pasig Admin) or Admin.

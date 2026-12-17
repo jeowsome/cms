@@ -1,0 +1,170 @@
+<script setup>
+/**
+ * Worship Leader's setlist for one service date: songs from the library in
+ * order, each with the key for that service. Every change saves at once.
+ */
+import { ref, watch } from "vue";
+import { useRouter } from "vue-router";
+import { call } from "@/composables/useFrappeApi";
+import { useSongsStore } from "@/stores/songs";
+import { MAJOR_KEYS, MINOR_KEYS, parseKey } from "@/utils/chords";
+import SongPickerModal from "@/components/songs/SongPickerModal.vue";
+import ShareLink from "@/components/songs/ShareLink.vue";
+
+const props = defineProps({
+  serviceDate: { type: String, required: true },
+  setlist: { type: Object, default: null },
+});
+const emit = defineEmits(["update:setlist"]);
+
+const router = useRouter();
+const store = useSongsStore();
+
+const items = ref([]);
+const status = ref("");
+const error = ref("");
+const picking = ref(false);
+const shareOpen = ref(false);
+
+// Saves are optimistic; take the server copy only when no edit is in flight,
+// so a reply (or a realtime refresh) never overwrites text being typed.
+let seq = 0;
+let acked = 0;
+let typing = false;
+watch(() => props.setlist, (s) => {
+  if (typing || acked !== seq) return;
+  items.value = (s?.items || []).map((it) => ({ ...it }));
+}, { immediate: true });
+
+function keysFor(it) {
+  return parseKey(it.original_key)?.minor ? MINOR_KEYS : MAJOR_KEYS;
+}
+
+async function persist() {
+  const mine = ++seq;
+  status.value = "Saving…";
+  error.value = "";
+  try {
+    const r = await call(store.API + "save_setlist", {
+      service_date: props.serviceDate,
+      items: items.value.map(({ song, song_key, notes }) => ({ song, song_key, notes })),
+    });
+    if (mine !== seq) return;
+    acked = mine;
+    emit("update:setlist", r);
+    status.value = "Saved";
+    setTimeout(() => { if (mine === seq) status.value = ""; }, 1500);
+  } catch (e) {
+    if (mine !== seq) return;
+    acked = mine;
+    status.value = "";
+    error.value = e.message || "Could not save the setlist.";
+  }
+}
+
+function add(songs) {
+  picking.value = false;
+  items.value = [
+    ...items.value,
+    ...songs.map((s) => ({ song: s.name, title: s.title, song_key: "", original_key: s.song_key || "", language: s.language, notes: "" })),
+  ];
+  persist();
+}
+function move(i, d) {
+  const j = i + d;
+  if (j < 0 || j >= items.value.length) return;
+  const list = [...items.value];
+  [list[i], list[j]] = [list[j], list[i]];
+  items.value = list;
+  persist();
+}
+function remove(i) {
+  items.value = items.value.filter((_, j) => j !== i);
+  persist();
+}
+
+let notesTimer = 0;
+function notesChanged() {
+  typing = true;
+  clearTimeout(notesTimer);
+  notesTimer = setTimeout(() => {
+    typing = false;
+    persist();
+  }, 700);
+}
+
+async function setShare(enabled) {
+  const r = await call(store.API + "set_setlist_share", { service_date: props.serviceDate, enabled: enabled ? 1 : 0 });
+  emit("update:setlist", r);
+}
+</script>
+
+<template>
+  <div>
+    <div class="flex items-center justify-between gap-2 mb-2">
+      <div class="flex items-center gap-2">
+        <span class="text-[10px] font-black uppercase tracking-widest text-ink-400">Setlist</span>
+        <span v-if="status" class="text-[11px] font-medium" :class="status === 'Saved' ? 'text-emerald-700' : 'text-ink-400'">{{ status }}</span>
+      </div>
+      <div class="flex items-center gap-1">
+        <button
+          v-if="setlist?.name && items.length"
+          class="px-2.5 py-1 text-[11px] font-bold text-ink-600 hover:bg-ink-50 rounded-lg"
+          @click="shareOpen = true"
+        >{{ setlist.share_enabled ? "Shared" : "Share" }}</button>
+        <button
+          v-if="setlist?.name && items.length"
+          class="px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50 rounded-lg ring-1 ring-rose-200"
+          @click="router.push(`/music/setlist/${encodeURIComponent(setlist.name)}`)"
+        >Practice ▸</button>
+      </div>
+    </div>
+
+    <div v-if="error" class="mb-2 px-3 py-2 rounded-lg bg-rose-50 text-rose-800 text-xs">{{ error }}</div>
+
+    <div v-if="items.length" class="rounded-xl ring-1 ring-ink-100 divide-y divide-ink-100 overflow-hidden">
+      <div v-for="(it, i) in items" :key="it.song + i" class="px-3 py-2 flex items-center gap-2 bg-white">
+        <span class="text-[10px] font-black text-ink-400 w-4 shrink-0">{{ i + 1 }}</span>
+        <div class="min-w-0 flex-1">
+          <RouterLink :to="`/music/songs/${encodeURIComponent(it.song)}`" class="block text-sm font-semibold text-ink-900 truncate hover:text-rose-700">{{ it.title }}</RouterLink>
+          <input
+            v-model="it.notes"
+            placeholder="Note for the team (optional)"
+            class="w-full text-[11px] text-ink-600 bg-transparent outline-none placeholder:text-ink-300 focus:text-ink-900"
+            @input="notesChanged"
+          />
+        </div>
+        <select
+          v-model="it.song_key"
+          class="h-8 w-[4.75rem] px-1 text-xs font-bold bg-ink-50 border border-ink-200 rounded-lg outline-none focus:border-rose-500 shrink-0"
+          :aria-label="`Key for ${it.title}`"
+          @change="persist"
+        >
+          <option value="">{{ it.original_key ? it.original_key + " ·orig" : "Key" }}</option>
+          <option v-for="k in keysFor(it)" :key="k" :value="k">{{ k }}</option>
+        </select>
+        <div class="flex flex-col shrink-0">
+          <button class="w-6 h-4 text-[10px] text-ink-400 hover:text-ink-800 disabled:opacity-20" :disabled="i === 0" :aria-label="`Move ${it.title} up`" @click="move(i, -1)">▲</button>
+          <button class="w-6 h-4 text-[10px] text-ink-400 hover:text-ink-800 disabled:opacity-20" :disabled="i === items.length - 1" :aria-label="`Move ${it.title} down`" @click="move(i, 1)">▼</button>
+        </div>
+        <button class="w-6 h-6 text-ink-300 hover:text-rose-700 shrink-0" :aria-label="`Remove ${it.title}`" @click="remove(i)">✕</button>
+      </div>
+    </div>
+
+    <button
+      class="mt-2 w-full py-2 text-xs font-bold text-rose-700 rounded-xl border border-dashed border-rose-300 hover:bg-rose-50"
+      @click="picking = true"
+    >+ Add songs from the library</button>
+
+    <SongPickerModal v-if="picking" :exclude="items.map((it) => it.song)" @close="picking = false" @pick="add" />
+    <ShareLink
+      v-if="shareOpen && setlist"
+      :title="`Setlist · ${serviceDate}`"
+      kind="setlist"
+      :enabled="!!setlist.share_enabled"
+      :url="setlist.share_url"
+      :set-shared="setShare"
+      @close="shareOpen = false"
+    />
+  </div>
+</template>

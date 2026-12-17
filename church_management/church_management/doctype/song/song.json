@@ -1,0 +1,209 @@
+{
+ "actions": [],
+ "creation": "2026-12-17 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "language",
+  "artist",
+  "column_break_meta",
+  "song_key",
+  "tempo",
+  "time_signature",
+  "needs_review",
+  "section_tags",
+  "tags",
+  "section_chart",
+  "chart",
+  "lyrics_index",
+  "section_more",
+  "notes",
+  "youtube_url",
+  "column_break_more",
+  "source_pdf",
+  "share_enabled",
+  "share_token"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "language",
+   "fieldtype": "Select",
+   "label": "Language",
+   "options": "English\nFilipino\nOther",
+   "default": "English",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "artist",
+   "fieldtype": "Data",
+   "label": "Artist / Composer"
+  },
+  {
+   "fieldname": "column_break_meta",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "song_key",
+   "fieldtype": "Data",
+   "label": "Original Key",
+   "in_list_view": 1,
+   "description": "e.g. G, Bb, F#m"
+  },
+  {
+   "fieldname": "tempo",
+   "fieldtype": "Int",
+   "label": "Tempo (BPM)"
+  },
+  {
+   "fieldname": "time_signature",
+   "fieldtype": "Data",
+   "label": "Time Signature"
+  },
+  {
+   "fieldname": "needs_review",
+   "fieldtype": "Check",
+   "label": "Needs Review",
+   "default": "0",
+   "description": "Set on PDF import until someone checks the chords."
+  },
+  {
+   "fieldname": "section_tags",
+   "fieldtype": "Section Break",
+   "label": "Tags"
+  },
+  {
+   "fieldname": "tags",
+   "fieldtype": "Table MultiSelect",
+   "label": "Tags",
+   "options": "Song Tag Link"
+  },
+  {
+   "fieldname": "section_chart",
+   "fieldtype": "Section Break",
+   "label": "Chord Chart"
+  },
+  {
+   "fieldname": "chart",
+   "fieldtype": "Long Text",
+   "label": "Chart (ChordPro)",
+   "description": "Chords inline in square brackets: [G]Amazing [C]grace. Section labels: {c: Chorus}."
+  },
+  {
+   "fieldname": "lyrics_index",
+   "fieldtype": "Long Text",
+   "label": "Lyrics (search index)",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "section_more",
+   "fieldtype": "Section Break",
+   "label": "More"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Arrangement Notes"
+  },
+  {
+   "fieldname": "youtube_url",
+   "fieldtype": "Data",
+   "label": "Reference Video / Audio Link",
+   "options": "URL"
+  },
+  {
+   "fieldname": "column_break_more",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "source_pdf",
+   "fieldtype": "Attach",
+   "label": "Source PDF"
+  },
+  {
+   "fieldname": "share_enabled",
+   "fieldtype": "Check",
+   "label": "Public Share Link",
+   "default": "0"
+  },
+  {
+   "fieldname": "share_token",
+   "fieldtype": "Data",
+   "label": "Share Token",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-17 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Church Management",
+ "name": "Song",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "print": 1,
+   "export": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Music Team Leader",
+   "read": 1,
+   "report": 1,
+   "print": 1,
+   "export": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Worship Leader",
+   "read": 1,
+   "report": 1,
+   "print": 1,
+   "export": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Music Team Member",
+   "read": 1,
+   "report": 1,
+   "print": 1,
+   "export": 1
+  }
+ ],
+ "sort_field": "title",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "autoname": "format:SONG-{#####}",
+ "naming_rule": "Expression",
+ "title_field": "title",
+ "show_title_field_in_link": 1,
+ "search_fields": "title,artist,language"
+}

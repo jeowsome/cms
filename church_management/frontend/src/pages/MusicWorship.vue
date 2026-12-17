@@ -5,6 +5,7 @@ import { useMusicTeamStore } from "@/stores/musicTeam";
 import { useRealtime } from "@/composables/useRealtime";
 import MusicHeader from "@/components/MusicHeader.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
+import SetlistEditor from "@/components/songs/SetlistEditor.vue";
 
 const store = useMusicTeamStore();
 const plan = ref({ schedule: null, sundays: [] });
@@ -37,9 +38,12 @@ useRealtime("music_team_event", async (msg) => {
 async function loadPlan() {
   loading.value = true;
   try {
-    plan.value = await call("church_management.api.music_team.get_worship_plan", {
+    const r = await call("church_management.api.music_team.get_worship_plan", {
       month: store.month, year: store.year,
     });
+    // Old free-text song lists stay editable; new plans use the setlist.
+    for (const s of r.sundays || []) s.hasLegacySongs = !!s.songs;
+    plan.value = r;
   } finally {
     loading.value = false;
   }
@@ -134,7 +138,7 @@ async function clearSlot() {
 <template>
   <div class="bg-[#f0eee9] min-h-full">
     <div class="max-w-3xl mx-auto bg-white min-h-screen shadow">
-      <MusicHeader title="Worship Plan" subtitle="Songs, practice time, and lineup">
+      <MusicHeader title="Worship Plan" subtitle="Setlist, practice time, and lineup">
         <button class="px-2 py-1 text-xs font-medium text-ink-600 hover:bg-ink-50 rounded" @click="previousMonth">‹</button>
         <span class="text-xs font-bold text-ink-900 px-2">{{ store.month }} {{ store.year }}</span>
         <button class="px-2 py-1 text-xs font-medium text-ink-600 hover:bg-ink-50 rounded" @click="nextMonth">›</button>
@@ -173,9 +177,14 @@ async function clearSlot() {
           <!-- Songs + practice -->
           <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="md:col-span-2">
-              <label class="text-[10px] font-black uppercase tracking-widest text-ink-400">Songs</label>
-              <textarea v-model="s.songs" rows="5" placeholder="One song per line…"
-                        class="mt-1 w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm font-mono focus:bg-white focus:border-rose-500 outline-none" />
+              <SetlistEditor :service-date="s.sunday_date" v-model:setlist="s.setlist" />
+            </div>
+
+            <!-- Pre-library free-text list; kept so older plans are not lost. -->
+            <div v-if="s.hasLegacySongs" class="md:col-span-2">
+              <label class="text-[10px] font-black uppercase tracking-widest text-ink-400">Other song notes (text)</label>
+              <textarea v-model="s.songs" rows="2" placeholder="Songs not in the library yet…"
+                        class="mt-1 w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm focus:bg-white focus:border-rose-500 outline-none" />
             </div>
 
             <div>

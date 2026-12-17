@@ -23,6 +23,14 @@ const message = ref("");
 
 const myMember = computed(() => session.churchMember);
 
+/** Songs planned for an assignment: setlist songs plus any old free-text lines. */
+function songCount(a) {
+  if (!a) return 0;
+  const listed = a.setlist?.items?.length || 0;
+  const text = (a.songs || "").split("\n").filter((s) => s.trim()).length;
+  return listed + text;
+}
+
 onMounted(async () => {
   if (!session.ready) await session.refresh();
   await loadMine();
@@ -32,7 +40,8 @@ onMounted(async () => {
 useRealtime("music_team_event", async (msg) => {
   if (["assignment_set", "assignment_cleared", "schedule_published",
        "decline_resolved", "assignment_confirmed",
-       "swap_requested", "swap_accepted", "swap_rejected", "swap_cancelled"].includes(msg.action)) {
+       "swap_requested", "swap_accepted", "swap_rejected", "swap_cancelled",
+       "setlist_updated", "worship_plan_updated"].includes(msg.action)) {
     await Promise.all([loadMine(), loadSwaps()]);
   }
 });
@@ -221,16 +230,16 @@ async function cancelSwap(req) {
         </div>
 
         <!-- Worship plan peek (songs + practice) -->
-        <div v-if="next.songs || next.practice_datetime || next.worship_leader_notes"
+        <div v-if="songCount(next) || next.practice_datetime || next.worship_leader_notes"
              class="bg-white rounded-2xl shadow ring-1 ring-ink-100 mt-2 p-3 grid grid-cols-2 gap-2">
           <button @click="openPlan(next, 'songs')"
                   class="flex items-center gap-2 p-2 rounded-xl hover:bg-rose-50 text-left disabled:opacity-50"
-                  :disabled="!next.songs">
+                  :disabled="!songCount(next)">
             <span class="text-xl">🎵</span>
             <div class="min-w-0 flex-1">
               <div class="text-[11px] font-bold text-ink-900">Songs</div>
               <div class="text-[10px] text-ink-500 truncate">
-                {{ next.songs ? (next.songs.split('\n').filter(s => s.trim()).length + ' song(s)') : 'No songs yet' }}
+                {{ songCount(next) ? songCount(next) + ' song(s)' : 'No songs yet' }}
               </div>
             </div>
           </button>
@@ -390,6 +399,25 @@ async function cancelSwap(req) {
         </div>
         <div class="flex-1 overflow-y-auto p-5">
           <div v-if="planTab === 'songs'">
+            <div v-if="planModal.setlist?.items?.length" class="space-y-1 mb-3">
+              <RouterLink
+                v-for="(it, i) in planModal.setlist.items" :key="it.song + i"
+                :to="{ path: `/music/setlist/${encodeURIComponent(planModal.setlist.name)}`, query: { i } }"
+                class="flex items-center gap-2 px-2 py-1.5 -mx-2 rounded-lg hover:bg-rose-50 text-sm text-ink-900"
+              >
+                <span class="text-[10px] font-black text-ink-400 w-5">{{ i + 1 }}.</span>
+                <span class="flex-1 min-w-0">
+                  <span class="block truncate font-semibold">{{ it.title }}</span>
+                  <span v-if="it.notes" class="block truncate text-[11px] text-ink-500">{{ it.notes }}</span>
+                </span>
+                <span class="text-[11px] font-bold text-rose-700">{{ it.song_key || it.original_key }}</span>
+                <span class="text-ink-300">›</span>
+              </RouterLink>
+              <RouterLink
+                :to="`/music/setlist/${encodeURIComponent(planModal.setlist.name)}`"
+                class="mt-2 flex items-center justify-center gap-1.5 w-full py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700"
+              >Practice the setlist ▸</RouterLink>
+            </div>
             <div v-if="planModal.songs" class="space-y-1">
               <div v-for="(line, i) in planModal.songs.split('\n').filter(s => s.trim())" :key="i"
                    class="flex items-start gap-2 text-sm text-ink-900">
@@ -397,7 +425,7 @@ async function cancelSwap(req) {
                 <span class="flex-1">{{ line }}</span>
               </div>
             </div>
-            <div v-else class="text-[12px] text-ink-400 italic">Worship Leader hasn't posted songs yet.</div>
+            <div v-if="!songCount(planModal)" class="text-[12px] text-ink-400 italic">Worship Leader hasn't posted songs yet.</div>
           </div>
 
           <div v-else-if="planTab === 'practice'" class="space-y-3">

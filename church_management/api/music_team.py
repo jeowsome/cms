@@ -410,10 +410,14 @@ def my_assignments(member=None):
 		{"m": member, "t": today},
 		as_dict=True,
 	)
+	from church_management.api.songs import setlists_for_dates
+
+	setlists = setlists_for_dates([r["sunday_date"] for r in rows])
 	for r in rows:
 		r["sunday_date"] = str(r["sunday_date"])
 		r["confirmed_on"] = str(r["confirmed_on"]) if r.get("confirmed_on") else None
 		r["practice_datetime"] = str(r["practice_datetime"]) if r.get("practice_datetime") else None
+		r["setlist"] = setlists.get(r["sunday_date"])
 	return rows
 
 
@@ -1233,6 +1237,11 @@ def get_worship_plan(month, year):
 			"practice_datetime": str(s.get("practice_datetime")) if s.get("practice_datetime") else None,
 			"practice_location": s.get("practice_location") or "",
 		})
+	from church_management.api.songs import setlists_for_dates
+
+	setlists = setlists_for_dates([s["sunday_date"] for s in out])
+	for s in out:
+		s["setlist"] = setlists.get(s["sunday_date"])
 	return {
 		"schedule": {"name": doc.name, "month": doc.month, "year": doc.year, "status": doc.status},
 		"sundays": out,

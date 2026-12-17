@@ -36,6 +36,7 @@ const navItems = computed(() => {
   // Member-only mobile nav: schedule + profile.
   if (session.isMemberOnly) {
     items.push({ label: "Schedule", to: "/music/me", icon: "calendar" });
+    items.push({ label: "Songs", to: "/music/songs", icon: "songs" });
     items.push({ label: "Profile", to: "/music/profile", icon: "user" });
     return items;
   }
@@ -54,6 +55,7 @@ const navItems = computed(() => {
   }
   if (session.hasMusicAccess) {
     items.push({ label: "Music", to: "/music/lineup", icon: "music" });
+    items.push({ label: "Songs", to: "/music/songs", icon: "songs" });
     if (session.isWorshipLeader) {
       items.push({ label: "Worship", to: "/music/worship", icon: "songs" });
     }

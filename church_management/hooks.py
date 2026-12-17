@@ -77,7 +77,8 @@ after_migrate = [
     "church_management.populate_ministry.execute",
     "church_management.populate_music_team_tag.execute",
     "church_management.setup_music_roles.execute",
-    "church_management.setup_gpoa.execute"
+    "church_management.setup_gpoa.execute",
+    "church_management.populate_song_tags.execute"
 ]
 
 # Uninstallation

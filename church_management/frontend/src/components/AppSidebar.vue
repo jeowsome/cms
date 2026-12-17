@@ -66,6 +66,7 @@ const navItems = computed(() => {
       children: [
         { label: "My Profile", to: "/music/profile" },
         { label: "My Schedule", to: "/music/me" },
+        { label: "Song Library", to: "/music/songs" },
       ],
     });
     return items;
@@ -77,6 +78,7 @@ const navItems = computed(() => {
   if (session.isLeader) musicChildren.push({ label: "Registrations", to: "/music/registrations" });
   if (session.isWorshipLeader) musicChildren.push({ label: "Worship Plan", to: "/music/worship" });
   if (session.isWorshipLeader) musicChildren.push({ label: "Lineup", to: "/music/lineup" });
+  musicChildren.push({ label: "Song Library", to: "/music/songs" });
   if (session.isLeader) musicChildren.push({ label: "Roles", to: "/music/roles" });
   if (session.isLeader) musicChildren.push({ label: "Unavailability", to: "/music/unavail" });
   musicChildren.push({ label: "My Schedule", to: "/music/me" });

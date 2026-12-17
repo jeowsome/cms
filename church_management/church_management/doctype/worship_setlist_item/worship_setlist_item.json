@@ -1,0 +1,58 @@
+{
+ "actions": [],
+ "creation": "2026-12-17 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "song",
+  "song_title",
+  "song_key",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "song",
+   "fieldtype": "Link",
+   "label": "Song",
+   "options": "Song",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "song_title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "fetch_from": "song.title",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "song_key",
+   "fieldtype": "Data",
+   "label": "Key",
+   "in_list_view": 1,
+   "description": "Key for this service; blank = song's original key"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes",
+   "in_list_view": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-17 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Church Management",
+ "name": "Worship Setlist Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1,
+ "autoname": "hash",
+ "naming_rule": "Random"
+}
