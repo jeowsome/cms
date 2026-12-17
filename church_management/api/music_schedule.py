@@ -22,6 +22,7 @@ KPI_WINDOW_DAYS = 365
 HIDDEN_ROLES = {"Backup Vocals 1", "Backup Vocals 2"}
 DEFAULT_ROLES = ["Worship Lead", "Acoustic Guitar", "Bass Guitar", "Keyboard", "Beatbox", "Back Up Singer"]
 LEADER_ROLES = ("Music Team Leader", "Worship Leader")
+MUSIC_ROLES = ("Music Team Member", "Worship Leader", "Music Team Leader")
 OUTCOMES = ("present", "late", "no_show", "neglected")
 
 
@@ -370,6 +371,7 @@ class Ctx:
 			hist = self.history(m["name"], occ)
 			kp = self.kpis(m["name"])
 			un = self.unavailable(m["name"], d)
+			not_lead = role == perms.LEAD_ROLE and not m.get("can_lead_worship")
 			out.append({
 				"member": m["name"],
 				"full_name": m["full_name"],
@@ -380,7 +382,8 @@ class Ctx:
 				"needs_rest": self.needs_rest(hist),
 				"reliability": kp["reliability"],
 				"month_load": (month_load or {}).get(m["name"], 0),
-				"eligible": not un and m["name"] not in busy,
+				"not_worship_leader": not_lead,
+				"eligible": not un and m["name"] not in busy and not not_lead,
 			})
 		out.sort(key=lambda c: (
 			not c["eligible"], c["needs_rest"], c["streak"], c["month_load"],
@@ -417,8 +420,17 @@ def _roster():
 		fields=["parent", "music_team_tag", "skill_level", "preferred", "creation"],
 	):
 		prefs.setdefault(p.parent, []).append(p)
+	admins = perms.admin_users()
+	rows = [r for r in rows if not (r.email_address and r.email_address in admins)]
 	emails = [r.email_address for r in rows if r.email_address]
 	users = set(frappe.get_all("User", filters={"name": ["in", emails or ["-"]], "enabled": 1}, pluck="name"))
+	held = {}
+	for h in frappe.get_all(
+		"Has Role",
+		filters={"parent": ["in", list(users) or ["-"]], "parenttype": "User", "role": ["in", list(MUSIC_ROLES)]},
+		fields=["parent", "role"],
+	):
+		held.setdefault(h.parent, set()).add(h.role)
 	first_served = dict(frappe.db.sql(
 		"""select member, min(sunday_date) from `tabMinistry Schedule Assignment`
 		where music_role is not null and music_role != '' and member is not null group by member"""
@@ -436,6 +448,12 @@ def _roster():
 			"email": r.email_address or "",
 			"contact_number": r.contact_number or "",
 			"has_account": bool(r.email_address and r.email_address in users),
+			"user": r.email_address if r.email_address in users else None,
+			"is_music_leader": "Music Team Leader" in held.get(r.email_address, set()),
+			"is_worship_leader": "Worship Leader" in held.get(r.email_address, set()),
+			# Only people the administrator made Worship Leader (or Music Team
+			# Leader) can be put in the Worship Lead slot.
+			"can_lead_worship": bool(held.get(r.email_address, set()) & {"Worship Leader", "Music Team Leader"}),
 			"is_placeholder": (r.envelope_number or "").startswith("MT-"),
 			"roles": [p.music_team_tag for p in ps],
 			"preferred_role": preferred,
@@ -709,6 +727,10 @@ def assign_slot(sunday_date, service_time, music_role, member=None):
 	else:
 		if previous == member:
 			return {"ok": True}
+		if music_role == perms.LEAD_ROLE and not next(
+			(m["can_lead_worship"] for m in _roster() if m["name"] == member), False
+		):
+			frappe.throw(f"{_full_name(member)} isn't a Worship Leader. The administrator grants that in Role assignments.")
 		for other in doc.assignments or []:
 			if (other is not row and str(other.sunday_date) == str(d) and _svc(other.service_time) == svc
 					and other.member == member and other.music_role):
@@ -880,7 +902,7 @@ def _row(row_name):
 def _require_self_or_leader(member):
 	if perms.is_music_leader():
 		return
-	own = frappe.db.get_value("Church Member", {"email_address": frappe.session.user}, "name")
+	own = perms.own_member()
 	if not own or own != member:
 		frappe.throw("You can only act on your own slots.", frappe.PermissionError)
 
@@ -962,7 +984,7 @@ def decline_slot(row_name, reason=""):
 
 
 def _own_member():
-	return frappe.db.get_value("Church Member", {"email_address": frappe.session.user}, "name")
+	return perms.own_member()
 
 
 @frappe.whitelist()
@@ -1182,6 +1204,8 @@ def search_church_members(q):
 		order by firstname limit 12""",
 		{"l": like}, as_dict=True,
 	)
+	admins = perms.admin_users()
+	rows = [r for r in rows if not (r.email_address and r.email_address in admins)]
 	for r in rows:
 		r["full_name"] = ((r.firstname or "") + " " + (r.lastname or "")).strip()
 	return rows
@@ -1198,6 +1222,8 @@ def create_music_member(first_name=None, last_name=None, roles=None, preferred=N
 		frappe.throw("Pick at least one role.")
 	if church_member:
 		cm = frappe.get_doc("Church Member", church_member)
+		if cm.email_address and cm.email_address in perms.admin_users():
+			frappe.throw("Administrators aren't part of the music team.")
 	else:
 		if not (first_name or "").strip():
 			frappe.throw("First name is required.")
@@ -1251,6 +1277,8 @@ def update_music_member(member, patch):
 def set_my_roles(roles, preferred=None):
 	"""A member updates the roles they can play (and their preferred one)."""
 	perms.require_music_access()
+	if perms.is_admin():
+		frappe.throw("Administrators aren't part of the music team.")
 	own = _own_member()
 	if not own:
 		frappe.throw("Your account isn't linked to a church member yet. Ask a music leader.")
@@ -1335,6 +1363,58 @@ def merge_music_member(source, target):
 	frappe.delete_doc("Church Member", source, ignore_permissions=True, force=True)
 	_emit("roles_updated", {"member": target})
 	return {"ok": True, "member": target}
+
+
+# ---------------------------------------------------------------------------
+# Role assignments (Administrator): who leads the team and who leads worship
+# ---------------------------------------------------------------------------
+
+GRANTABLE = ("Music Team Leader", "Worship Leader")
+
+
+@frappe.whitelist()
+def get_music_role_board():
+	"""Team members with a login and the leader roles they hold; plus those
+	who still need a login before they can be given a role."""
+	perms.require_admin()
+	roster = _roster()
+	return {
+		"members": [
+			{k: m[k] for k in ("name", "full_name", "user", "roles", "preferred_role",
+			                   "is_music_leader", "is_worship_leader", "since")}
+			for m in roster if m["has_account"]
+		],
+		"no_login": [{"name": m["name"], "full_name": m["full_name"]} for m in roster if not m["has_account"]],
+	}
+
+
+@frappe.whitelist()
+def set_music_role(member, role, enabled):
+	"""Grant or remove Music Team Leader / Worship Leader for a team member."""
+	perms.require_admin()
+	if role not in GRANTABLE:
+		frappe.throw("Only Music Team Leader and Worship Leader are assigned here.")
+	m = next((x for x in _roster() if x["name"] == member), None)
+	if not m:
+		frappe.throw("Only music team members can be given this role.")
+	if not m["user"]:
+		frappe.throw(f"{m['full_name']} needs a login first. Invite them from Team & KPIs.")
+	user = frappe.get_doc("User", m["user"])
+	have = {r.role for r in user.roles or []}
+	if cint(enabled):
+		for r in ("Music Team Member", role):
+			if r not in have:
+				user.append("roles", {"role": r})
+	else:
+		user.roles = [r for r in user.roles if r.role != role]
+	user.flags.ignore_permissions = True
+	user.save(ignore_permissions=True)
+	frappe.clear_cache(user=user.name)
+	if cint(enabled):
+		what = "lead the music team" if role == "Music Team Leader" else "lead worship"
+		alert([user.name], f"You're now a {role}", f"You can {what}. Reopen the app to see your new tools.", "general", "/music/me")
+	_emit("roles_updated", {"member": member})
+	return {"ok": True}
 
 
 # ---------------------------------------------------------------------------

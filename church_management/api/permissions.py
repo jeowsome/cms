@@ -161,6 +161,11 @@ def require_music_access():
 		frappe.throw("Music Team access required.", frappe.PermissionError)
 
 
+def require_admin():
+	if not is_admin():
+		frappe.throw("Only the Administrator can do this.", frappe.PermissionError)
+
+
 def require_music_leader():
 	if not is_music_leader():
 		frappe.throw("Only Music Team Leader can perform this action.", frappe.PermissionError)
@@ -177,11 +182,19 @@ LEAD_ROLE = "Worship Lead"
 
 
 def own_member(user=None):
-	"""The Church Member linked to a login (by email), or None."""
+	"""The Church Member linked to a login (by email), or None. Administrators
+	are never on the music team, so they have no member record here."""
 	user = user or frappe.session.user
-	if user == "Guest":
+	if user == "Guest" or is_admin(user):
 		return None
 	return frappe.db.get_value("Church Member", {"email_address": user}, "name")
+
+
+def admin_users():
+	"""Enabled logins that hold an administrator role (kept off the music team)."""
+	users = set(frappe.get_all("Has Role", filters={"role": ["in", list(ADMIN_ROLES)], "parenttype": "User"}, pluck="parent"))
+	users.add("Administrator")
+	return users
 
 
 def leads_service(sunday_date, service_time=None, user=None):

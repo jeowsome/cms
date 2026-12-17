@@ -40,6 +40,7 @@ const tabs = computed(() => {
     t.push({ label: "Sign-ups", to: "/music/registrations" });
     t.push({ label: "Announce", to: "/music/notify" });
   }
+  if (session.isAdmin) t.push({ label: "Role assignments", to: "/music/roles" });
   return t;
 });
 
@@ -124,7 +125,7 @@ const roleLabel = computed(() => {
         >
           <div class="border-b border-stone-100 bg-stone-50/80 px-4 py-3">
             <p class="truncate text-sm font-semibold text-stone-900">{{ session.user }}</p>
-            <p class="text-xs text-stone-500">{{ roleLabel }}<template v-if="!session.churchMember"> · not on the rotation</template></p>
+            <p class="text-xs text-stone-500">{{ roleLabel }}<template v-if="!session.churchMember && !session.isAdmin"> · not linked to the team yet</template></p>
           </div>
           <div class="p-1.5">
             <button

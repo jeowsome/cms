@@ -387,7 +387,7 @@ def my_assignments(member=None):
 	if not member:
 		# resolve from session user → linked church member
 		email = frappe.session.user
-		member = frappe.db.get_value("Church Member", {"email_address": email}, "name")
+		member = perms.own_member()
 	if not member:
 		return []
 	today = getdate()
@@ -439,10 +439,7 @@ def _require_leader():
 
 def _own_member():
 	"""Return the Church Member linked to the logged-in user, or None."""
-	user = frappe.session.user
-	if user == "Guest":
-		return None
-	return frappe.db.get_value("Church Member", {"email_address": user}, "name")
+	return perms.own_member()
 
 
 def _require_self_or_leader(member):
@@ -815,9 +812,8 @@ def _resolve_my_member():
 	user = frappe.session.user
 	if user == "Guest":
 		frappe.throw("Login required.", frappe.AuthenticationError)
-	# Linked Church Member (by email)
-	member = frappe.db.get_value("Church Member", {"email_address": user}, "name")
-	return user, member
+	# Linked Church Member (by email); administrators have none
+	return user, perms.own_member(user)
 
 
 @frappe.whitelist()
@@ -952,12 +948,7 @@ def whoami():
 	out.update(perms.role_flags(user))
 	# Linked church member, if any — useful for member-scoped views to avoid
 	# a separate round-trip.
-	if user != "Guest":
-		out["church_member"] = frappe.db.get_value(
-			"Church Member", {"email_address": user}, "name"
-		)
-	else:
-		out["church_member"] = None
+	out["church_member"] = perms.own_member(user) if user != "Guest" else None
 	return out
 
 

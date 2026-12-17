@@ -84,7 +84,8 @@ async function pick(member) {
               <span v-if="c.preferred" class="text-amber-500" title="Preferred role">★</span>
             </span>
             <span class="mt-0.5 flex flex-wrap gap-x-2 text-xs text-stone-500">
-              <span v-if="c.unavailable" class="font-semibold text-rose-700">{{ KIND_LABELS[c.unavailable.kind] || "Away" }} until {{ fmtDate(c.unavailable.to_date) }}</span>
+              <span v-if="c.not_worship_leader" class="font-semibold text-stone-600">Not a Worship Leader — the administrator grants that</span>
+              <span v-else-if="c.unavailable" class="font-semibold text-rose-700">{{ KIND_LABELS[c.unavailable.kind] || "Away" }} until {{ fmtDate(c.unavailable.to_date) }}</span>
               <span v-else-if="c.busy" class="font-semibold text-stone-600">Already on this service</span>
               <template v-else>
                 <span :class="c.needs_rest ? 'font-semibold text-amber-700' : 'text-emerald-700'">{{ c.needs_rest ? "Needs rest" : "Rested" }}</span>

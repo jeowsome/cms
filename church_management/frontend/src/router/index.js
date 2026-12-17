@@ -60,9 +60,10 @@ const routes = [
   { path: "/music/team", name: "MusicTeam", component: () => import("@/pages/MusicTeam.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
   { path: "/music/notify", name: "MusicNotify", component: () => import("@/pages/MusicNotify.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
   { path: "/music/registrations", name: "MusicRegistrations", component: () => import("@/pages/MusicRegistrations.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresLeader: true } },
+  // Administrator only: who is Music Team Leader / Worship Leader
+  { path: "/music/roles", name: "MusicRoleAssignments", component: () => import("@/pages/MusicRoleAssignments.vue"), meta: { requiresAuth: true, requiresMusic: true, requiresAdmin: true } },
   // Older links
   { path: "/music/worship", redirect: "/music/lineup" },
-  { path: "/music/roles", redirect: "/music/team" },
   { path: "/music/unavail", redirect: "/music/team" },
   // Song library + practice views. Practice pages are full-screen (no chrome).
   { path: "/music/songs", name: "SongLibrary", component: () => import("@/pages/SongLibrary.vue"), meta: { requiresAuth: true, requiresMusic: true } },
@@ -121,6 +122,7 @@ function accessRedirect(to, session) {
     (to.meta.requiresMusic && !session.hasMusicAccess) ||
     (to.meta.requiresWorshipLeader && !session.isWorshipLeader) ||
     (to.meta.requiresLeader && !session.isLeader) ||
+    (to.meta.requiresAdmin && !session.isAdmin) ||
     (to.meta.requiresRoleAdmin && !session.isLeader && !session.isDonationAdmin);
   return denied ? session.landingRoute() : null;
 }

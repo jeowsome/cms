@@ -84,6 +84,7 @@ const navItems = computed(() => {
   musicChildren.push({ label: "Song Library", to: "/music/songs" });
   musicChildren.push({ label: "Sign-ups", to: "/music/registrations" });
   musicChildren.push({ label: "Announce", to: "/music/notify" });
+  if (session.isAdmin) musicChildren.push({ label: "Role Assignments", to: "/music/roles" });
   items.push({ label: "Music Team", icon: "music", basePath: "/music", children: musicChildren });
 
   return items;

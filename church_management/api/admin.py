@@ -8,16 +8,18 @@ from church_management.api import permissions as perms
 
 # Roles the SPA is allowed to grant or revoke. Anything else on a User
 # document (Frappe built-ins, ERPNext modules, etc.) is left untouched.
+# Music Team Leader and Worship Leader are not here: the Administrator grants
+# them to music team members in Music Team → Role assignments.
 MANAGED_ROLES = (
 	"Finance Team",
-	"Music Team Leader",
 	"Music Team Member",
-	"Worship Leader",
 	"Donation Editor",
 	"Pastor",
 )
 # Subsets a non-admin operator may manage. Admin can manage all MANAGED_ROLES.
-LEADER_GRANTABLE = ("Music Team Member", "Worship Leader")
+# Worship Leader and Music Team Leader are granted by the Administrator only
+# (Music Team → Role assignments).
+LEADER_GRANTABLE = ("Music Team Member",)
 DONATION_ADMIN_GRANTABLE = ("Donation Editor",)
 
 
