@@ -32,6 +32,12 @@ const routes = [
   { path: "/audit-log", name: "AuditLog", component: () => import("@/pages/AuditLog.vue"), meta: { requiresAuth: true, requiresFinance: true } },
   { path: "/disbursements/:name", name: "DisbursementForm", component: () => import("@/pages/DisbursementForm.vue"), props: true, meta: { requiresAuth: true, requiresFinance: true } },
 
+  // White Gift counts and White Gift Projects (Finance Team or Admin)
+  { path: "/white-gift", name: "WhiteGiftList", component: () => import("@/pages/WhiteGiftList.vue"), meta: { requiresAuth: true, requiresFinance: true } },
+  { path: "/white-gift/projects", name: "WhiteGiftProjects", component: () => import("@/pages/WhiteGiftProjects.vue"), meta: { requiresAuth: true, requiresFinance: true } },
+  { path: "/white-gift/projects/:name", name: "WhiteGiftProject", component: () => import("@/pages/WhiteGiftProject.vue"), meta: { requiresAuth: true, requiresFinance: true } },
+  { path: "/white-gift/:name", name: "WhiteGiftForm", component: () => import("@/pages/WhiteGiftForm.vue"), meta: { requiresAuth: true, requiresFinance: true } },
+
   // Disbursement Templates (Finance Team or Admin)
   { path: "/templates", name: "TemplateList", component: () => import("@/pages/TemplateList.vue"), meta: { requiresAuth: true, requiresFinance: true } },
   { path: "/templates/:name", name: "TemplateForm", component: () => import("@/pages/TemplateForm.vue"), props: true, meta: { requiresAuth: true, requiresFinance: true } },
@@ -108,7 +114,7 @@ const LAST_KEY = (user) => `cm-last-section:${user}`;
 function sectionOf(path) {
   const parts = path.split("?")[0].split("/").filter(Boolean);
   // Detail pages (/collections/<name>, /collections/new) reopen their list
-  const depth = parts[0] === "music" || parts[0] === "admin" ? 2 : 1;
+  const depth = parts[0] === "music" || parts[0] === "admin" || (parts[0] === "white-gift" && parts[1] === "projects") ? 2 : 1;
   return "/" + parts.slice(0, depth).join("/");
 }
 

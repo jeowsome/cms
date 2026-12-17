@@ -6,11 +6,19 @@
     "editable_grid": 1,
     "engine": "InnoDB",
     "field_order": [
+        "month",
         "amount",
-        "mode",
-        "month"
+        "mode"
     ],
     "fields": [
+        {
+            "fieldname": "month",
+            "fieldtype": "Select",
+            "in_list_view": 1,
+            "label": "Birth Month",
+            "options": "\nJanuary\nFebruary\nMarch\nApril\nMay\nJune\nJuly\nAugust\nSeptember\nOctober\nNovember\nDecember\nNo Month",
+            "reqd": 1
+        },
         {
             "fieldname": "amount",
             "fieldtype": "Currency",
@@ -26,21 +34,13 @@
             "label": "Mode",
             "options": "Cash\nCashless",
             "reqd": 1
-        },
-        {
-            "fieldname": "month",
-            "fieldtype": "Select",
-            "in_list_view": 1,
-            "label": "Month",
-            "options": "\nJanuary\nFebruary\nMarch\nApril\nMay\nJune\nJuly\nAugust\nSeptember\nOctober\nNovember\nDecember",
-            "reqd": 1
         }
     ],
     "grid_page_length": 50,
     "index_web_pages_for_search": 1,
     "istable": 1,
     "links": [],
-    "modified": "2025-12-22 21:59:19.253038",
+    "modified": "2026-12-17 12:00:00.000000",
     "modified_by": "Administrator",
     "module": "Church Management",
     "name": "White Gift Entry",

@@ -43,6 +43,7 @@ const navItems = computed(() => {
   if (session.hasFinanceAccess) {
     items.push({ label: "Collections", to: "/collections", icon: "inbox" });
     items.push({ label: "Disbursements", to: "/disbursements", icon: "wallet" });
+    items.push({ label: "White Gift", to: "/white-gift", icon: "gift" });
     items.push({ label: "Templates", to: "/templates", icon: "layers" });
   }
   if (session.hasDonationAccess) {

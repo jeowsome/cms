@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useSessionStore } from "@/stores/session";
 
@@ -19,13 +19,30 @@ const navItems = computed(() => {
 
   // Finance area — Finance Team and Admin only.
   if (session.hasFinanceAccess) {
-    items.push({ label: "Collections", to: "/collections", icon: "inbox" });
-    items.push({ label: "Disbursements", to: "/disbursements", icon: "wallet" });
-    items.push({ label: "Overdue Review", to: "/overdue", icon: "wallet" });
-    items.push({ label: "Creditors", to: "/creditors", icon: "wallet" });
-    items.push({ label: "Fund Summary", to: "/fund-summary", icon: "layers" });
+    items.push({
+      label: "Collections", icon: "inbox",
+      children: [
+        { label: "Collections", to: "/collections" },
+        { label: "Fund Summary", to: "/fund-summary" },
+      ],
+    });
+    items.push({
+      label: "Disbursements", icon: "wallet",
+      children: [
+        { label: "Disbursements", to: "/disbursements" },
+        { label: "Overdue Review", to: "/overdue" },
+        { label: "Creditors", to: "/creditors" },
+        { label: "Templates", to: "/templates" },
+      ],
+    });
+    items.push({
+      label: "White Gift", icon: "gift", basePath: "/white-gift",
+      children: [
+        { label: "Collections", to: "/white-gift", exclude: "/white-gift/projects" },
+        { label: "White Gift Projects", to: "/white-gift/projects" },
+      ],
+    });
     items.push({ label: "Audit Log", to: "/audit-log", icon: "shield" });
-    items.push({ label: "Templates", to: "/templates", icon: "layers" });
     items.push({ label: "Members", to: "/members", icon: "users" });
   }
 
@@ -72,15 +89,25 @@ const navItems = computed(() => {
 
 async function logout() { await session.logout(); router.replace("/login"); }
 
-const expanded = ref({
-  "Music Team": route.path.startsWith("/music"),
-});
+// Groups open by themselves when one of their pages is shown
+const expanded = ref({});
+watch(
+  () => route.path,
+  () => {
+    for (const item of navItems.value) {
+      if (item.children && isGroupActive(item)) expanded.value[item.label] = true;
+    }
+  },
+  { immediate: true },
+);
 
-function isActive(path) {
+function isActive(path, exclude) {
+  if (exclude && (route.path === exclude || route.path.startsWith(exclude + "/"))) return false;
   return route.path === path || route.path.startsWith(path + "/");
 }
 function isGroupActive(item) {
-  return item.basePath && route.path.startsWith(item.basePath);
+  if (item.basePath && route.path.startsWith(item.basePath)) return true;
+  return (item.children || []).some((c) => isActive(c.to, c.exclude));
 }
 function toggle(label) {
   expanded.value[label] = !expanded.value[label];
@@ -164,7 +191,8 @@ function toggle(label) {
         <!-- Group with children -->
         <div v-else>
           <button
-            @click="collapsed ? null : toggle(item.label)"
+            :title="collapsed ? item.label : undefined"
+            @click="collapsed ? router.push(item.children[0].to) : toggle(item.label)"
             class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors"
             :class="
               isGroupActive(item)
@@ -177,6 +205,21 @@ function toggle(label) {
                 v-if="item.icon === 'music'"
                 stroke-linecap="round" stroke-linejoin="round"
                 d="M9 9l10.5-3m0 6.553v3.75a2.25 2.25 0 0 1-1.632 2.163l-1.32.377a1.803 1.803 0 1 1-.99-3.467l2.31-.66a2.25 2.25 0 0 0 1.632-2.163zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 0 1-1.632 2.163l-1.32.377a1.803 1.803 0 0 1-.99-3.467l2.31-.66A2.25 2.25 0 0 0 9 15.553z"
+              />
+              <path
+                v-else-if="item.icon === 'gift'"
+                stroke-linecap="round" stroke-linejoin="round"
+                d="M21 11.25v8.25a1.5 1.5 0 0 1-1.5 1.5H4.5a1.5 1.5 0 0 1-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 1 0 9.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1 1 14.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"
+              />
+              <path
+                v-else-if="item.icon === 'inbox'"
+                stroke-linecap="round" stroke-linejoin="round"
+                d="M2.25 13.5h3.86a2.25 2.25 0 0 1 2.012 1.244l.256.512a2.25 2.25 0 0 0 2.013 1.244h3.218a2.25 2.25 0 0 0 2.013-1.244l.256-.512a2.25 2.25 0 0 1 2.013-1.244h3.859m-19.5.338V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18v-4.162c0-.224-.034-.447-.1-.661l-2.074-6.742a2.25 2.25 0 0 0-2.15-1.588H6.574a2.25 2.25 0 0 0-2.15 1.588l-2.075 6.742a2.25 2.25 0 0 0-.1.661Z"
+              />
+              <path
+                v-else-if="item.icon === 'wallet'"
+                stroke-linecap="round" stroke-linejoin="round"
+                d="M21 12a2.25 2.25 0 0 0-2.25-2.25H15a3 3 0 1 1-6 0H5.25A2.25 2.25 0 0 0 3 12m18 0v6a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 18v-6m18 0V9M3 12V9m18 0a2.25 2.25 0 0 0-2.25-2.25H5.25A2.25 2.25 0 0 0 3 9m18 0V6a2.25 2.25 0 0 0-2.25-2.25H5.25A2.25 2.25 0 0 0 3 6v3"
               />
             </svg>
             <span v-if="!collapsed" class="truncate flex-1 text-left">{{ item.label }}</span>
@@ -200,13 +243,13 @@ function toggle(label) {
               :to="child.to"
               class="flex items-center gap-2 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors"
               :class="
-                isActive(child.to)
+                isActive(child.to, child.exclude)
                   ? 'bg-brand-50 text-brand-700'
                   : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'
               "
             >
               <span class="w-1 h-1 rounded-full shrink-0"
-                    :class="isActive(child.to) ? 'bg-brand-500' : 'bg-gray-300'" />
+                    :class="isActive(child.to, child.exclude) ? 'bg-brand-500' : 'bg-gray-300'" />
               <span class="truncate">{{ child.label }}</span>
             </RouterLink>
           </div>
