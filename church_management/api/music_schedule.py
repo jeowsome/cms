@@ -637,8 +637,21 @@ def _leader_users(exclude_self=True):
 	return enabled
 
 
-def alert(users, title, detail="", alert_type="general", route=""):
+def alert(users, title, detail="", alert_type="general", route="", merge_minutes=0):
+	"""In-app alert (+ realtime toast) to each user. With merge_minutes, an unread
+	alert with the same title from that window is updated instead of repeated,
+	so a run of quick edits (e.g. songs saved one by one) sends one alert."""
 	for u in {u for u in users if u}:
+		if merge_minutes:
+			existing = frappe.db.get_value(
+				"Music Team Alert",
+				{"user": u, "title": title[:140], "is_read": 0,
+				 "creation": [">=", frappe.utils.add_to_date(now_datetime(), minutes=-merge_minutes)]},
+				"name",
+			)
+			if existing:
+				frappe.db.set_value("Music Team Alert", existing, "detail", detail)
+				continue
 		doc = frappe.get_doc({
 			"doctype": "Music Team Alert", "user": u, "title": title[:140],
 			"detail": detail, "alert_type": alert_type, "route": route, "is_read": 0,
@@ -653,6 +666,67 @@ def alert(users, title, detail="", alert_type="general", route=""):
 
 def alert_members(members, *args, **kwargs):
 	alert([_member_user(m) for m in members], *args, **kwargs)
+
+
+def _music_leader_users():
+	"""Enabled Music Team Leaders (administrators aren't on the team)."""
+	users = set(frappe.get_all("Has Role", filters={"role": "Music Team Leader", "parenttype": "User"}, pluck="parent"))
+	users -= perms.admin_users()
+	return set(frappe.get_all("User", filters={"name": ["in", list(users) or ["-"]], "enabled": 1}, pluck="name"))
+
+
+def _lineup_members(d, svc=None, roles=None):
+	filters = {"sunday_date": getdate(d), "music_role": ["is", "set"], "member": ["is", "set"]}
+	if svc:
+		filters["service_time"] = _svc(svc)
+	if roles:
+		filters["music_role"] = ["in", list(roles)]
+	return set(frappe.get_all("Ministry Schedule Assignment", filters=filters, pluck="member"))
+
+
+def alert_lineup(d, title, detail, alert_type, merge_minutes=0):
+	"""Everyone on that Sunday's lineups (both services), except whoever made the change."""
+	me = perms.own_member()
+	users = {_member_user(m) for m in _lineup_members(d) if m != me}
+	alert(users - {frappe.session.user}, title, detail, alert_type, "/music/me", merge_minutes)
+	return len({u for u in users if u} - {frappe.session.user})
+
+
+def alert_leaders(d, title, detail, alert_type, route_for_leaders="/music/lineup"):
+	"""That Sunday's worship leader(s) and the Music Team Leaders, except the actor."""
+	actor = frappe.session.user
+	leads = {_member_user(m) for m in _lineup_members(d, roles=[perms.LEAD_ROLE])} - {None, actor}
+	leaders = _music_leader_users() - {actor}
+	alert(leaders, title, detail, alert_type, route_for_leaders)
+	alert(leads - leaders, title, detail, alert_type, "/music/me")
+
+
+def _label_row(row):
+	n = cint(row.get("slot_no")) or 1
+	return f"{row.music_role}{f' {n}' if n > 1 else ''}"
+
+
+@frappe.whitelist()
+def confirm_slots(row_names):
+	"""Accept one or more of my slots; the Sunday's worship leader(s) and the
+	Music Team Leaders get one alert per Sunday."""
+	row_names = _parse(row_names, []) or []
+	by_day = {}
+	for name in row_names:
+		row = _row(name)
+		_require_self_or_leader(row.member)
+		frappe.db.set_value("Ministry Schedule Assignment", name, {"confirmed": 1, "confirmed_on": now_datetime()})
+		for dn in frappe.get_all("Schedule Decline", filters={
+			"sunday_date": row.sunday_date, "service_time": row.service_time,
+			"music_role": row.music_role, "member": row.member, "status": "open"}, pluck="name"):
+			frappe.db.set_value("Schedule Decline", dn, "status", "withdrawn")
+		by_day.setdefault((str(row.sunday_date), row.member), []).append(row)
+	for (d, member), rows in by_day.items():
+		who = _full_name(member)
+		what = ", ".join(f"{_label_row(r)} ({_svc(r.service_time).lower()})" for r in rows)
+		alert_leaders(d, f"{who} accepted · {_fmt_date(d)}", what, "accepted")
+	_emit("assignment_confirmed", {"rows": row_names})
+	return {"ok": True}
 
 
 @frappe.whitelist()
@@ -1122,7 +1196,7 @@ def decline_slot(row_name, reason=""):
 	cand = ctx.best(row.music_role, occ, exclude={row.member}) if ctx.settings["auto_fill_on_decline"] else None
 	doc = frappe.get_doc("Ministry Schedule", row.parent)
 	target = next((r for r in doc.assignments if r.name == row.name), None)
-	who = row.member_name or _full_name(row.member)
+	who = _full_name(row.member)
 	label = f"{row.music_role} · {_fmt_date(d)} {svc}"
 	if cand and target:
 		target.update({"member": cand["member"], "member_name": cand["full_name"], "confirmed": 0, "confirmed_on": None,
@@ -1135,14 +1209,14 @@ def decline_slot(row_name, reason=""):
 		_email_member(cand["member"], f"Fill-in request — {label}",
 		              f"<p>{frappe.utils.escape_html(who)} can't make <b>{label}</b>, and you were picked to fill in.</p>"
 		              f"<p><a href=\"{frappe.utils.get_url()}/church_management#/music/me\">Open My Schedule</a> to accept or decline.</p>")
-		alert(_leader_users(), f"Auto-filled {label}", f"{who} declined; {cand['full_name']} takes the slot.", "auto_fill", "/music/lineup")
+		alert_leaders(d, f"{who} declined {label}", f"{cand['full_name']} was picked to fill in{': ' + reason if reason else ''}.", "auto_fill")
 		result = {"ok": True, "filled_by": cand}
 	else:
 		if target:
 			doc.remove(target)
 			clean_extra_duties(doc, d, svc)
 			doc.save(ignore_permissions=True)
-		alert(_leader_users(), f"Open slot: {label}", f"{who} declined{': ' + reason if reason else ''}. Nobody free was found — assign someone.", "open_slot", "/music/lineup")
+		alert_leaders(d, f"Open slot: {label}", f"{who} declined{': ' + reason if reason else ''}. Nobody free was found — assign someone.", "open_slot")
 		result = {"ok": True, "filled_by": None}
 	_emit("decline_created", {"sunday_date": str(d), "service_time": svc, "music_role": row.music_role})
 	return result

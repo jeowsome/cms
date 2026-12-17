@@ -11,7 +11,7 @@ import Skeleton from "@/components/music/Skeleton.vue";
 import SlotStatus from "@/components/music/SlotStatus.vue";
 import InfoTip from "@/components/music/InfoTip.vue";
 import AssignSheet from "@/components/music/AssignSheet.vue";
-import PlanSheet from "@/components/music/PlanSheet.vue";
+import SundaySheet from "@/components/music/SundaySheet.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
 
 const API = "church_management.api.music_schedule.";
@@ -301,7 +301,7 @@ function attendanceSummary(day) {
             <button
               v-if="session.isLeader"
               class="shrink-0 rounded-xl bg-stone-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-stone-700"
-              @click="planning = day.info"
+              @click="planning = { date: day.date, tab: 'songs' }"
             >{{ (day.info.setlist?.items || []).length ? "Edit songs & practice" : "Plan songs" }}</button>
           </div>
         </div>
@@ -379,6 +379,6 @@ function attendanceSummary(day) {
     </div>
 
     <AssignSheet v-if="assigning" :item="assigning" @close="assigning = null" @done="load()" />
-    <PlanSheet v-if="planning" :day="planning" @close="planning = null; load()" @done="load()" />
+    <SundaySheet v-if="planning" :date="planning.date" :tab="planning.tab" @close="planning = null; load()" />
   </div>
 </template>

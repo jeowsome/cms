@@ -1059,6 +1059,10 @@ def request_swap(sunday_date, service_time, music_role, from_member, to_member, 
 		except Exception:
 			frappe.log_error(frappe.get_traceback(), "Music swap request email failed")
 
+	from church_management.api import music_schedule as ms
+
+	ms.alert_members([to_member], f"{doc.from_member_name} asks you to take {music_role}",
+	                 f"{ms._fmt_date(sunday_date)} {svc}{' · ' + doc.reason if doc.reason else ''}", "swap", "/music/me")
 	_emit("swap_requested", {
 		"name": doc.name, "sunday_date": str(sunday_date), "service_time": svc,
 		"music_role": music_role, "from_member": from_member, "to_member": to_member,
@@ -1084,9 +1088,14 @@ def respond_swap(name, response):
 	doc.responded_on = now_datetime()
 	doc.responded_by = frappe.session.user
 
+	from church_management.api import music_schedule as ms
+
+	when = f"{ms._fmt_date(doc.sunday_date)} {doc.service_time}"
 	if response == "reject":
 		doc.status = "rejected"
 		doc.save(ignore_permissions=True)
+		ms.alert_members([doc.from_member], f"{doc.to_member_name} can't take {doc.music_role}",
+		                 f"{when} — the slot is still yours. Try someone else or decline it.", "swap", "/music/me")
 		frappe.db.commit()
 		_emit("swap_rejected", {"name": doc.name})
 		return {"ok": True}
@@ -1117,6 +1126,9 @@ def respond_swap(name, response):
 			sched.save(ignore_permissions=True)
 	doc.status = "applied"
 	doc.save(ignore_permissions=True)
+	ms.alert_members([doc.from_member], f"{doc.to_member_name} took your {doc.music_role} slot", when, "swap", "/music/me")
+	ms.alert_leaders(doc.sunday_date, f"Swap: {doc.music_role} · {when}",
+	                 f"{doc.from_member_name} handed it to {doc.to_member_name}{' · ' + doc.reason if doc.reason else ''}.", "swap")
 	frappe.db.commit()
 	_emit("swap_accepted", {
 		"name": doc.name, "row": row,
@@ -1329,6 +1341,7 @@ def set_worship_plan(month, year, sunday_date, songs=None, practice_datetime=Non
 			break
 	if not target:
 		frappe.throw(f"Sunday {sunday_date} not found in this schedule.")
+	before = (str(target.practice_datetime or ""), target.practice_location or "", target.worship_leader_notes or "", target.songs or "")
 	if songs is not None:
 		target.songs = songs
 	if practice_datetime is not None:
@@ -1338,8 +1351,24 @@ def set_worship_plan(month, year, sunday_date, songs=None, practice_datetime=Non
 	if worship_leader_notes is not None:
 		target.worship_leader_notes = worship_leader_notes
 	doc.save(ignore_permissions=True)
+	after = (str(target.practice_datetime or ""), target.practice_location or "", target.worship_leader_notes or "", target.songs or "")
+	notified = 0
+	if after != before:
+		from church_management.api import music_schedule as ms
+
+		label = ms._fmt_date(sunday_date)
+		changed = []
+		if after[:2] != before[:2]:
+			when = frappe.utils.get_datetime(target.practice_datetime).strftime("%a, %b %-d %-I:%M %p") if target.practice_datetime else "not set"
+			changed.append(f"Practice: {when}{' · ' + target.practice_location if target.practice_location else ''}")
+		if after[2] != before[2]:
+			changed.append("Notes: " + ((target.worship_leader_notes or "").strip()[:120] or "cleared"))
+		if after[3] != before[3]:
+			changed.append("Song notes updated")
+		title = f"Practice changed for {label}" if after[:2] != before[:2] else f"Plan updated for {label}"
+		notified = ms.alert_lineup(sunday_date, title, " · ".join(changed), "practice", merge_minutes=30)
 	frappe.db.commit()
 	_emit("worship_plan_updated", {
 		"schedule": sched_name, "sunday_date": str(sunday_date),
 	})
-	return {"ok": True}
+	return {"ok": True, "notified": notified}

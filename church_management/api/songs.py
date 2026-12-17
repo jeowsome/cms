@@ -435,12 +435,25 @@ def save_setlist(service_date, items, title=None):
 		}
 		for it in items if it.get("song")
 	])
+	before = [(r.song, r.song_key or "", r.section or "") for r in (frappe.get_doc("Worship Setlist", name).items if name else [])]
 	if name:
 		doc.save(ignore_permissions=True)
 	else:
 		doc.insert(ignore_permissions=True)
 	_emit("setlist_updated", {"sunday_date": service_date})
-	return setlists_for_dates([service_date]).get(service_date)
+	out = setlists_for_dates([service_date]).get(service_date)
+	# Tell that Sunday's lineup when the songs, keys or order change (notes
+	# alone don't). Quick successive edits update one unread alert.
+	after = [(r.song, r.song_key or "", r.section or "") for r in doc.items]
+	if after != before:
+		from church_management.api import music_schedule as ms
+
+		titles = [f"{it['title']} ({it['song_key'] or it['original_key'] or '—'})" for it in (out or {}).get("items", [])]
+		ms.alert_lineup(
+			service_date, f"Songs updated for {ms._fmt_date(service_date)}",
+			"; ".join(titles) if titles else "The setlist was cleared.", "songs", merge_minutes=120,
+		)
+	return out
 
 
 @frappe.whitelist()

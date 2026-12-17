@@ -13,8 +13,7 @@ import MemberServiceCard from "@/components/music/MemberServiceCard.vue";
 import DeclineSheet from "@/components/music/DeclineSheet.vue";
 import SwapSheet from "@/components/music/SwapSheet.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
-import PlanSheet from "@/components/music/PlanSheet.vue";
-import DaySheet from "@/components/music/DaySheet.vue";
+import SundaySheet from "@/components/music/SundaySheet.vue";
 
 const API = "church_management.api.music_schedule.";
 const session = useSessionStore();
@@ -24,8 +23,7 @@ const busy = reactive({});
 const declining = ref(null);
 const swapping = ref(null);
 const received = ref([]);
-const planning = ref(null);
-const dayOpen = ref(null);
+const managing = ref(null); // { date, tab }
 const sent = ref([]);
 
 const member = computed(() => data.value?.member);
@@ -73,9 +71,7 @@ const rowsOf = (s) => [s.row_name, ...(s.extras || []).map((x) => x.row_name)];
 async function accept(s, quiet = false) {
   busy[s.row_name] = true;
   try {
-    for (const row_name of rowsOf(s)) {
-      await call("church_management.api.music_team.confirm_assignment", { row_name });
-    }
+    await call(API + "confirm_slots", { row_names: JSON.stringify(rowsOf(s)) });
     s.status = "accepted";
     (s.extras || []).forEach((x) => (x.status = "accepted"));
     if (!quiet) {
@@ -108,8 +104,17 @@ async function undo(s) {
 
 async function acceptAll() {
   const list = [...waiting.value];
-  for (const s of list) await accept(s, true);
-  toast({ title: `Accepted ${list.length} slot${list.length > 1 ? "s" : ""}`, body: "Thank you for serving!" });
+  try {
+    // One call: the leaders get one alert per Sunday, not one per slot.
+    await call(API + "confirm_slots", { row_names: JSON.stringify(list.flatMap(rowsOf)) });
+    for (const s of list) {
+      s.status = "accepted";
+      (s.extras || []).forEach((x) => (x.status = "accepted"));
+    }
+    toast({ title: `Accepted ${list.length} slot${list.length > 1 ? "s" : ""}`, body: "Thank you for serving!" });
+  } catch (e) {
+    toastError(e);
+  }
 }
 
 async function respondSwap(r, response) {
@@ -254,8 +259,7 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
           @undo="undo(s)"
           @decline="declining = s"
           @swap="swapping = s"
-          @plan="planning = s"
-          @lineup="dayOpen = s.date"
+          @manage="(tab) => (managing = { date: s.date, tab })"
           @decline-extra="(x) => (declining = { row_name: x.row_name, date: s.date, service: s.service, time: s.time, role: x.role, extra: true })"
         />
         <div v-if="!services.length" class="rounded-3xl border-2 border-dashed border-stone-300 p-10 text-center">
@@ -274,13 +278,12 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
           v-for="s in ledRecent"
           :key="'led' + s.row_name"
           :svc="s"
-          @lineup="dayOpen = s.date"
+          @manage="(tab) => (managing = { date: s.date, tab })"
         />
       </section>
     </div>
 
-    <PlanSheet v-if="planning" :day="planning" @close="planning = null; load()" @done="load" />
-    <DaySheet v-if="dayOpen" :date="dayOpen" @close="dayOpen = null; load()" />
+    <SundaySheet v-if="managing" :date="managing.date" :tab="managing.tab" @close="managing = null; load()" />
     <DeclineSheet v-if="declining" :item="declining" @close="declining = null" @done="load" @swap="swapping = declining" />
     <SwapSheet v-if="swapping && member" :item="swapping" :member="member.name" @close="swapping = null" @done="load" />
   </div>

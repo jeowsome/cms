@@ -10,7 +10,7 @@ const props = defineProps({
   busy: { type: Boolean, default: false },
   featured: { type: Boolean, default: false },
 });
-const emit = defineEmits(["accept", "undo", "decline", "swap", "plan", "lineup", "decline-extra"]);
+const emit = defineEmits(["accept", "undo", "decline", "swap", "manage", "decline-extra"]);
 const showSongs = ref(props.featured);
 
 const filled = computed(() => props.svc.lineup.filter((l) => l.member).length);
@@ -101,19 +101,11 @@ const chipCls = (l) => {
       <button class="rounded-xl bg-white px-3.5 py-2.5 text-sm font-semibold text-rose-700 ring-1 ring-stone-200 hover:bg-rose-50" @click="emit('decline')">Can't make it</button>
       <button
         v-if="svc.can_plan"
-        class="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2.5 text-sm font-bold text-stone-800 ring-1 ring-stone-300 hover:bg-stone-50 sm:ml-auto"
-        @click="emit('lineup')"
+        class="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-stone-700 sm:ml-auto"
+        @click="emit('manage', 'lineup')"
       >
-        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z" /></svg>
-        Sunday lineup
-      </button>
-      <button
-        v-if="svc.can_plan"
-        class="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-3.5 py-2.5 text-sm font-bold text-white hover:bg-stone-700"
-        @click="emit('plan')"
-      >
-        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z" /></svg>
-        Songs & practice
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75" /></svg>
+        Manage Sunday
       </button>
     </div>
 
@@ -148,7 +140,7 @@ const chipCls = (l) => {
       <button
         v-if="svc.is_past && svc.can_plan"
         class="mb-2.5 inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-3.5 py-2 text-sm font-bold text-white hover:bg-stone-700"
-        @click="emit('lineup')"
+        @click="emit('manage', 'lineup')"
       >Mark late or absent</button>
       <div class="flex flex-wrap gap-1.5">
         <span
