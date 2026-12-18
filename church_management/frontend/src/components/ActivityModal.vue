@@ -1,8 +1,10 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { call } from "@/composables/useFrappeApi";
 import AppButton from "@/components/AppButton.vue";
 import { RELATIONS, REPLACES, STATUSES, addDays, fmtRange } from "@/utils/calendar";
+// The editor (Tiptap) is large; load it only when a form opens.
+const MarkdownEditor = defineAsyncComponent(() => import("@/components/MarkdownEditor.vue"));
 
 /**
  * Add or edit one church calendar activity. Conflicts are checked on the
@@ -59,10 +61,12 @@ watch(
           transport_needed: 0,
           headcount: null,
           notes: "",
+          details: "",
           is_public: 1,
           gpoa: props.defaults.gpoa || null,
         };
     form.value.all_day = form.value.all_day ? 1 : 0;
+    form.value.details ||= "";
     days.value = spanDays(form.value.start_date, form.value.end_date);
     check();
   }
@@ -268,8 +272,12 @@ async function addVenue() {
             </label>
           </div>
 
+          <div>
+            <span class="text-xs font-semibold text-gray-600">Description</span>
+            <MarkdownEditor v-model="form.details" class="mt-1" :disabled="readOnly || saving" placeholder="What's planned… Type “- ” for a list." />
+          </div>
           <label class="block">
-            <span class="text-xs font-semibold text-gray-600">Notes</span>
+            <span class="text-xs font-semibold text-gray-600">Notes <span class="font-normal text-gray-400">(private)</span></span>
             <textarea v-model="form.notes" rows="2" class="cm-field mt-1 !h-auto py-2" />
           </label>
           <label class="inline-flex items-center gap-2 text-sm text-gray-700">

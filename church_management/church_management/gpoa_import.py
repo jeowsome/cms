@@ -59,7 +59,7 @@ UNKNOWN_VENUE = ("tba", "tbd", "")
 
 FREQUENCIES = {
 	"weekly": "Weekly",
-	"twice a month": "Twice a Month",
+	"twice a month": "Monthly",  # on two weeks: 1st & 3rd unless the row says
 	"monthly": "Monthly",
 	"every 2 months": "Every 2 Months",
 	"quarterly": "Quarterly",
@@ -163,6 +163,8 @@ def run(path, year=2026, force=0):
 		if m and cal.parse_weeks(m.group(1)):
 			weeks = ",".join("last" if w == -1 else str(w) for w in cal.parse_weeks(m.group(1)))
 			desc = m.group(2).strip() or desc
+		if _s(r[0]).lower() == "twice a month" and len(weeks.split(",")) < 2:
+			weeks = "1,3"
 		if _s(r[1]).lower() in ("disclipeship", "discipleship") and "disciple" not in desc.lower():
 			desc = f"Discipleship {desc}"
 		venue = VENUES.get(_s(r[5] if len(r) > 5 else "").lower())

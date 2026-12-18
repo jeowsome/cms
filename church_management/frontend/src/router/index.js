@@ -15,7 +15,9 @@ const routes = [
   { path: "/calendar", name: "ChurchCalendar", component: () => import("@/pages/ChurchCalendar.vue"), meta: { requiresAuth: true } },
 
   // GPOA planning: Finance, pastor, Pasig Admin, and department users for their departments
-  { path: "/gpoa/:year?", name: "Gpoa", component: () => import("@/pages/Gpoa.vue"), meta: { requiresAuth: true, requiresPlanning: true } },
+  { path: "/gpoa/regular/:year?", name: "GpoaRegular", component: () => import("@/pages/GpoaRegular.vue"), meta: { requiresAuth: true, requiresPlanning: true } },
+  { path: "/gpoa/report/:year?", name: "GpoaReport", component: () => import("@/pages/GpoaReport.vue"), meta: { requiresAuth: true, requiresPlanning: true } },
+  { path: "/gpoa/:year(\\d+)?", name: "Gpoa", component: () => import("@/pages/Gpoa.vue"), meta: { requiresAuth: true, requiresPlanning: true } },
 
   // Collections (Finance Team or Admin)
   { path: "/collections", name: "CollectionList", component: () => import("@/pages/CollectionList.vue"), meta: { requiresAuth: true, requiresFinance: true } },

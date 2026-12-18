@@ -26,18 +26,26 @@ REPLACES = "Replaces worship service"
 # Statuses that occupy the calendar. Cancelled and Done never conflict.
 ACTIVE_STATUSES = ("Proposed", "Confirmed")
 
-# How many months apart a frequency repeats; weekly and twice-a-month run
-# every month.
-MONTH_STEP = {
-	"Weekly": 1,
-	"Twice a Month": 1,
-	"Monthly": 1,
-	"Every 2 Months": 2,
-	"Quarterly": 3,
-	"Thrice a Year": 4,
-	"Yearly": 12,
+# How a frequency repeats: (unit, every n units). "Custom" reads
+# repeat_every / repeat_unit from the rule instead. Monthly rules run on the
+# weeks picked in weeks_of_month, so "2nd & 4th Sunday" every month is
+# twice a month. "Twice a Month" is the old name for that, kept so rows
+# saved before the rename still read correctly.
+FREQUENCIES = {
+	"Weekly": ("week", 1),
+	"Every 2 Weeks": ("week", 2),
+	"Monthly": ("month", 1),
+	"Every 2 Months": ("month", 2),
+	"Quarterly": ("month", 3),
+	"Thrice a Year": ("month", 4),
+	"Twice a Year": ("month", 6),
+	"Yearly": ("month", 12),
+	"Twice a Month": ("month", 1),
 }
+CUSTOM = "Custom"
 DEFAULT_WEEKS = {"Twice a Month": "1,3"}
+ORDINALS = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th", -1: "last"}
+TIMES = {1: "Once", 2: "Twice", 3: "3×", 4: "4×", 5: "5×", 6: "6×"}
 
 
 # ---------------------------------------------------------------- recurrence
@@ -62,17 +70,34 @@ def parse_months(text):
 	return sorted(out)
 
 
-def rule_months(frequency, start_month=None, months=None):
+def rule_step(rule):
+	"""(unit, n): the rule repeats every n weeks or every n months."""
+	frequency = rule.get("frequency") or "Monthly"
+	if frequency == CUSTOM:
+		unit = "week" if (rule.get("repeat_unit") or "Months") == "Weeks" else "month"
+		try:
+			n = int(rule.get("repeat_every") or 1)
+		except (TypeError, ValueError):
+			n = 1
+		return unit, min(max(n, 1), 52 if unit == "week" else 12)
+	return FREQUENCIES.get(frequency, ("month", 1))
+
+
+def rule_months(frequency, start_month=None, months=None, step=None):
 	explicit = parse_months(months)
 	if explicit:
 		return explicit
 	start = int(start_month or 1)
 	if not 1 <= start <= 12:
 		start = 1
-	if frequency == "Yearly":
-		return [start]
-	step = MONTH_STEP.get(frequency, 1)
+	step = step or FREQUENCIES.get(frequency, ("month", 1))[1]
 	return [m for m in range(1, 13) if (m - start) % step == 0]
+
+
+def rule_weeks(rule):
+	"""Weeks of the month a month-based rule runs on; [1] when none picked."""
+	weeks = parse_weeks(rule.get("weeks_of_month"))
+	return weeks or parse_weeks(DEFAULT_WEEKS.get(rule.get("frequency"), "1"))
 
 
 def weekdays_in_month(year, month, weekday):
@@ -85,27 +110,59 @@ def weekdays_in_month(year, month, weekday):
 
 def occurrence_dates(rule, year, from_date=None, to_date=None):
 	"""Dates in `year` for a regular-activity rule (dict-like with frequency,
-	weekday, weeks_of_month, start_month, months)."""
-	frequency = rule.get("frequency") or "Monthly"
+	repeat_every, repeat_unit, weekday, weeks_of_month, start_month, months)."""
+	year = int(year)
 	weekday = WEEKDAYS.index(rule.get("weekday") or "Sunday")
-	weeks = parse_weeks(rule.get("weeks_of_month"))
-	if not weeks and frequency != "Weekly":
-		weeks = parse_weeks(DEFAULT_WEEKS.get(frequency, "1"))
+	unit, step = rule_step(rule)
+	only_months = parse_months(rule.get("months"))
 
 	out = set()
-	for month in rule_months(frequency, rule.get("start_month"), rule.get("months")):
-		days = weekdays_in_month(int(year), month, weekday)
-		if not weeks:
-			out.update(days)
-			continue
-		for w in weeks:
-			if w == -1:
-				out.add(days[-1])
-			elif w <= len(days):
-				out.add(days[w - 1])
+	if unit == "week":
+		# Every n weeks from the first such weekday of the starting month.
+		start = int(rule.get("start_month") or 1)
+		start = start if 1 <= start <= 12 else 1
+		d = weekdays_in_month(year, start, weekday)[0]
+		while d.year == year:
+			if not only_months or d.month in only_months:
+				out.add(d)
+			d += timedelta(weeks=step)
+	else:
+		weeks = rule_weeks(rule)
+		for month in rule_months(rule.get("frequency"), rule.get("start_month"), rule.get("months"), step):
+			days = weekdays_in_month(year, month, weekday)
+			for w in weeks:
+				if w == -1:
+					out.add(days[-1])
+				elif w <= len(days):
+					out.add(days[w - 1])
 	from_date = getdate(from_date) if from_date else None
 	to_date = getdate(to_date) if to_date else None
 	return sorted(d for d in out if (not from_date or d >= from_date) and (not to_date or d <= to_date))
+
+
+def rule_label(rule):
+	"""How often, in words: "Twice a month", "Every other week", "Every 5 months"."""
+	unit, n = rule_step(rule)
+	if unit == "week":
+		return {1: "Every week", 2: "Every other week"}.get(n, f"Every {n} weeks")
+	per_month = len(rule_weeks(rule))
+	if parse_months(rule.get("months")):
+		count = len(parse_months(rule.get("months"))) * per_month
+		return f"{TIMES.get(count, f'{count}×')} a year"
+	if n == 1:
+		return "Every month" if per_month == 1 else f"{TIMES.get(per_month, f'{per_month}×')} a month"
+	if per_month > 1:
+		return f"{TIMES.get(per_month, f'{per_month}×')} every {n} months"
+	return {2: "Every other month", 3: "Quarterly", 4: "3× a year", 6: "Twice a year", 12: "Once a year"}.get(n, f"Every {n} months")
+
+
+def rule_when(rule):
+	"""Which days, in words: "2nd & 4th Sunday", "Every Sunday"."""
+	wd = rule.get("weekday") or "Sunday"
+	unit, _n = rule_step(rule)
+	if unit == "week":
+		return wd + "s"
+	return " & ".join(ORDINALS.get(w, str(w)) for w in rule_weeks(rule)) + f" {wd}"
 
 
 # ---------------------------------------------------------------- time windows

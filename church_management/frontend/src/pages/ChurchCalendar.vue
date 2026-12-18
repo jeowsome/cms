@@ -1,14 +1,19 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { useQuery } from "@pinia/colada";
 import { call } from "@/composables/useFrappeApi";
 import { usePersistedRef } from "@/composables/usePersistedRef";
 import AppButton from "@/components/AppButton.vue";
 import ActivityModal from "@/components/ActivityModal.vue";
+import MarkdownView from "@/components/MarkdownView.vue";
+import { onClickOutside } from "@vueuse/core";
 import {
-  MONTHS, PART_OF_SERVICE, REPLACES, byDay, deptColor, deptShort, fmtDate, fmtRange, fmtTime,
-  monthGrid, servicesOn, todayIso,
+  MONTHS, PART_OF_SERVICE, REPLACES, WEEKDAYS, byDay, deptColor, deptShort, fmtDate, fmtRange, fmtTime,
+  monthGrid, parseIso, servicesOn, todayIso,
 } from "@/utils/calendar";
+const RegularActivityForm = defineAsyncComponent(() => import("@/components/gpoa/RegularActivityForm.vue"));
+const WorshipServicesSheet = defineAsyncComponent(() => import("@/components/WorshipServicesSheet.vue"));
 
 /**
  * The church calendar. `publicView` is the members' page (no login): only
@@ -16,6 +21,7 @@ import {
  * activities, conflicts and budgets, and add or edit their departments'.
  */
 const props = defineProps({ publicView: { type: Boolean, default: false } });
+const router = useRouter();
 // Served by Frappe from the app's public folder, not bundled by Vite.
 const LOGO = "/assets/church_management/images/jbc-logo-192.png";
 
@@ -140,6 +146,50 @@ function onSaved() {
 }
 const detail = ref(null);
 
+// ---------- "+ Activity": a one-time event, or a regular (repeating) one
+const addMenu = ref(false);
+const addMenuEl = ref(null);
+onClickOutside(addMenuEl, () => (addMenu.value = false));
+const regular = ref(null); // { year, defaults } while the regular form is open
+const regularResult = ref(null);
+function openRegular(date) {
+  addMenu.value = false;
+  const d = parseIso(date);
+  const y = d.getFullYear();
+  if (!(data.value?.gpoa_years || []).includes(y)) {
+    if (confirm(`There is no GPOA ${y} yet. Regular activities belong to a year's GPOA. Open GPOA ${y} to start it?`)) router.push(`/gpoa/${y}`);
+    return;
+  }
+  const lastWeek = d.getDate() + 7 > new Date(y, d.getMonth() + 1, 0).getDate();
+  const nth = Math.ceil(d.getDate() / 7);
+  regular.value = {
+    year: y,
+    defaults: {
+      weekday: WEEKDAYS[d.getDay()],
+      weeks_of_month: nth === 5 || (lastWeek && nth > 4) ? "last" : String(nth),
+      start_month: d.getMonth() + 1,
+    },
+  };
+}
+function onRegularSaved(res) {
+  regular.value = null;
+  regularResult.value = { ...res.sync, title: res.row.description, label: res.row.repeat_label };
+  refetch();
+}
+function addOneTime(date) {
+  addMenu.value = false;
+  openNew(date);
+}
+
+// ---------- worship services
+const servicesOpen = ref(false);
+const sundayTimes = computed(() => {
+  const times = (data.value?.services || []).filter((s) => s.weekday === "Sunday").map((s) => fmtTime(s.start_time));
+  return times.length ? `Sunday worship ${times.join(", ").replace(/, ([^,]*)$/, " and $1")}` : "";
+});
+
+// ---------- the selected day's list stays in view at the bottom
+const dayPanelOpen = usePersistedRef("cm-cal-daypanel", true);
 function selectDay(date) {
   selectedDay.value = date;
 }
@@ -163,7 +213,7 @@ function openMonth(m) {
         <img :src="LOGO" alt="" class="w-11 h-11 rounded-full ring-4 ring-white/10" />
         <div>
           <h1 class="text-lg sm:text-xl font-bold leading-tight">Church Calendar</h1>
-          <p class="text-xs text-emerald-200">Jezreel Baptist Church Pasig · Sunday worship 9:00 AM and 6:00 PM</p>
+          <p class="text-xs text-emerald-200">Jezreel Baptist Church Pasig<template v-if="sundayTimes"> · {{ sundayTimes }}</template></p>
         </div>
       </div>
     </header>
@@ -192,7 +242,20 @@ function openMonth(m) {
           <label v-if="planner" class="inline-flex items-center gap-1.5 text-xs text-gray-600">
             <input v-model="showProposed" type="checkbox" class="rounded border-gray-300" /> Proposed
           </label>
-          <AppButton v-if="planner" size="sm" @click="openNew(selectedDay)">+ Activity</AppButton>
+          <AppButton v-if="planner" size="sm" variant="secondary" title="Worship service times" @click="servicesOpen = true">⛪ Services</AppButton>
+          <div v-if="planner" ref="addMenuEl" class="relative">
+            <AppButton size="sm" :aria-expanded="addMenu" aria-haspopup="menu" @click="addMenu = !addMenu">+ Activity ▾</AppButton>
+            <div v-if="addMenu" role="menu" class="absolute left-0 sm:left-auto sm:right-0 mt-1 w-64 z-30 bg-white rounded-xl shadow-xl ring-1 ring-gray-200 p-1 anim-pop">
+              <button role="menuitem" class="w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50" @click="addOneTime(selectedDay)">
+                <span class="block text-sm font-semibold text-gray-900">One-time event</span>
+                <span class="block text-[11px] text-gray-500">On {{ fmtDate(selectedDay, { weekday: "short", month: "short", day: "numeric" }) }}, e.g. a retreat or party</span>
+              </button>
+              <button role="menuitem" class="w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50" @click="openRegular(selectedDay)">
+                <span class="block text-sm font-semibold text-gray-900">Regular activity ↻</span>
+                <span class="block text-[11px] text-gray-500">Repeats weekly, monthly, quarterly… with a budget each time</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -203,6 +266,17 @@ function openMonth(m) {
       <div v-else-if="data && !yearPublished && planner" class="mb-4 p-3 rounded-2xl bg-amber-50 border border-amber-100 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
         <span>{{ year }} isn't published yet: members don't see these activities on the public calendar.</span>
         <router-link :to="`/gpoa/${year}`" class="font-semibold underline">Publish from GPOA {{ year }}</router-link>
+      </div>
+
+      <div v-if="regularResult" class="mb-4 p-3 rounded-2xl text-xs" :class="regularResult.skipped.length ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'" role="status">
+        <div class="flex justify-between gap-2">
+          <p class="font-bold">“{{ regularResult.title }}” ({{ regularResult.label }}): {{ regularResult.created }} dates added<template v-if="regularResult.updated">, {{ regularResult.updated }} updated</template><template v-if="regularResult.skipped.length">, {{ regularResult.skipped.length }} skipped because of conflicts</template>.</p>
+          <button class="font-bold" aria-label="Dismiss" @click="regularResult = null">✕</button>
+        </div>
+        <ul v-if="regularResult.skipped.length" class="mt-1 space-y-0.5 max-h-24 overflow-y-auto">
+          <li v-for="(x, i) in regularResult.skipped" :key="i">{{ fmtDate(x.date) }} — {{ x.reason }}</li>
+        </ul>
+        <router-link :to="`/gpoa/regular/${year}`" class="inline-block mt-1 font-semibold underline">See all regular activities</router-link>
       </div>
 
       <!-- Pastor approvals -->
@@ -270,12 +344,23 @@ function openMonth(m) {
         </div>
         <p v-if="planner" class="text-[11px] text-gray-400 mt-2">Double-click a day to add an activity. Dashed = proposed, red ring = conflict.</p>
 
-        <!-- Selected day -->
-        <div class="mt-4 bg-white rounded-2xl border border-gray-200 p-4">
-          <div class="flex items-center justify-between mb-2">
-            <h3 class="text-sm font-bold text-gray-900">{{ fmtDate(selectedDay, { weekday: "long", month: "long", day: "numeric" }) }}</h3>
-            <AppButton v-if="planner" size="sm" variant="secondary" @click="openNew(selectedDay)">+ Add on this day</AppButton>
+        <!-- Selected day: sticks to the bottom of the screen so the day's
+             events stay in view while scrolling the month. -->
+        <div class="sticky z-20 mt-4 bg-white rounded-2xl border border-gray-200 shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.25)] flex flex-col max-h-[45vh] md:max-h-[40vh]"
+             :class="publicView ? 'bottom-2' : 'bottom-2 max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]'"
+             aria-label="Selected day">
+          <div class="flex items-center justify-between gap-2 px-4 pt-3" :class="dayPanelOpen ? 'pb-2' : 'pb-3'">
+            <button type="button" class="min-w-0 flex items-center gap-2 text-left" :aria-expanded="dayPanelOpen" @click="dayPanelOpen = !dayPanelOpen">
+              <span class="text-gray-400 text-xs">{{ dayPanelOpen ? "▾" : "▸" }}</span>
+              <h3 class="text-sm font-bold text-gray-900 truncate">
+                <span class="sm:hidden">{{ fmtDate(selectedDay, { weekday: "short", month: "short", day: "numeric" }) }}</span>
+                <span class="hidden sm:inline">{{ fmtDate(selectedDay, { weekday: "long", month: "long", day: "numeric" }) }}</span>
+              </h3>
+              <span class="text-[11px] font-semibold text-gray-500 shrink-0">{{ dayItems.length }} {{ dayItems.length === 1 ? "event" : "events" }}<span v-if="dayServices.length" class="hidden sm:inline"> · {{ dayServices.length }} {{ dayServices.length === 1 ? "service" : "services" }}</span></span>
+            </button>
+            <AppButton v-if="planner" size="sm" variant="secondary" class="shrink-0" @click="openNew(selectedDay)">+ Add</AppButton>
           </div>
+          <div v-if="dayPanelOpen" class="px-4 pb-3 overflow-y-auto overscroll-contain">
           <p v-for="s in dayServices" :key="s.name" class="text-xs py-1" :class="s.replacedBy ? 'text-gray-400 line-through' : 'text-gray-600'">
             ⛪ {{ fmtTime(s.start_time) }}–{{ fmtTime(s.end_time) }} {{ s.name }}<span v-if="s.replacedBy" class="no-underline"> — replaced by {{ s.replacedBy }}</span>
           </p>
@@ -292,10 +377,14 @@ function openMonth(m) {
                   <span v-if="a.service_relation === REPLACES" class="block text-[11px] text-indigo-700">Replaces the worship service{{ planner ? ` · pastor: ${a.pastor_approval || "not asked"}` : "" }}</span>
                   <span v-else-if="a.service_relation === PART_OF_SERVICE" class="block text-[11px] text-gray-400">During the worship service</span>
                   <span v-for="(c, i) in a.conflicts || []" :key="i" class="block text-[11px] text-red-600">⚠ {{ c.message }}</span>
+                  <MarkdownView v-if="a.details" :text="a.details" compact class="mt-1" />
                 </span>
+                <span v-if="a.regular_activity" class="text-[10px] font-bold text-gray-400 shrink-0" title="Regular activity">↻</span>
+                <span v-if="planner && a.budget" class="text-xs font-semibold text-gray-600 tabular shrink-0">₱{{ Number(a.budget).toLocaleString() }}</span>
               </button>
             </li>
           </ul>
+          </div>
         </div>
       </template>
 
@@ -319,7 +408,8 @@ function openMonth(m) {
             </button>
           </div>
         </div>
-        <div class="sm:col-span-2 lg:col-span-3 bg-white rounded-2xl border border-gray-200 p-4">
+        <div class="sm:col-span-2 lg:col-span-3 sticky z-20 bg-white rounded-2xl border border-gray-200 p-4 shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.25)] max-h-[40vh] overflow-y-auto overscroll-contain"
+             :class="publicView ? 'bottom-2' : 'bottom-2 max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]'">
           <div class="flex items-center justify-between mb-2">
             <h3 class="text-sm font-bold text-gray-900">{{ fmtDate(selectedDay, { weekday: "long", month: "long", day: "numeric", year: "numeric" }) }}</h3>
             <AppButton v-if="planner" size="sm" variant="secondary" @click="openNew(selectedDay)">+ Add on this day</AppButton>
@@ -373,6 +463,17 @@ function openMonth(m) {
         </div>
       </div>
     </Teleport>
+
+    <RegularActivityForm
+      v-if="planner && regular"
+      :year="regular.year"
+      :defaults="regular.defaults"
+      :departments="options?.my_departments ?? options?.departments ?? []"
+      :venues="options?.venues || []"
+      @close="regular = null"
+      @saved="onRegularSaved"
+    />
+    <WorshipServicesSheet v-if="planner && servicesOpen" @close="servicesOpen = false" @saved="refetch" />
 
     <ActivityModal
       v-if="planner"

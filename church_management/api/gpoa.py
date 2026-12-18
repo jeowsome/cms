@@ -23,15 +23,15 @@ SPECIAL_PURPOSE = "Special Event"
 
 GOAL_FIELDS = ["name", "department", "metric", "target", "actual", "remarks"]
 REGULAR_FIELDS = [
-	"name", "department", "description", "active", "on_calendar", "frequency", "weekday", "weeks_of_month",
-	"start_month", "months", "all_day", "start_time", "end_time", "venue", "service_relation",
+	"name", "department", "description", "details", "active", "on_calendar", "frequency", "repeat_every",
+	"repeat_unit", "weekday", "weeks_of_month", "start_month", "months", "all_day", "start_time", "end_time", "venue", "service_relation",
 	"budget_per_occurrence", "occurrences", "annual_budget", "notes",
 ]
 REQUEST_FIELDS = [
 	"name", "department", "area", "description", "amount", "source_of_fund", "priority", "status", "notes",
 ]
 ACTIVITY_FIELDS = cal.ACTIVITY_FIELDS + [
-	"gpoa", "regular_activity", "budget", "transport_needed", "headcount", "notes",
+	"gpoa", "regular_activity", "budget", "transport_needed", "headcount", "notes", "details",
 	"location_details", "is_public", "approved_by", "approval_remarks",
 ]
 
@@ -63,6 +63,13 @@ def _scope(rows):
 			if r.get(f):
 				r[f] = str(r[f])
 	return rows
+
+
+def _label(r):
+	"""Add how often (repeat_label) and on which days (repeat_when) in words."""
+	r["repeat_label"] = cal.rule_label(r)
+	r["repeat_when"] = cal.rule_when(r)
+	return r
 
 
 # ------------------------------------------------------------------ overview
@@ -191,6 +198,7 @@ def get_gpoa(year):
 		generated[r.regular_activity] = r.n
 	for r in regular:
 		r["generated"] = generated.get(r.name, 0)
+		_label(r)
 
 	allowed = perms.planning_departments()
 	return {
@@ -349,7 +357,19 @@ def _delete_row(doctype, name):
 
 @frappe.whitelist()
 def save_regular(data):
-	return _save_row("GPOA Regular Activity", REGULAR_FIELDS, data)
+	"""Save a regular activity and put its dates on the calendar straight
+	away. The calendar's "+ Activity" sends `year` instead of `gpoa`."""
+	data = _loads(data)
+	if not data.get("gpoa") and data.get("year"):
+		data["gpoa"] = _gpoa_name(data["year"])
+		if not data["gpoa"]:
+			frappe.throw(_("Start GPOA {0} first, then add its regular activities.").format(data["year"]))
+	row = _label(_save_row("GPOA Regular Activity", REGULAR_FIELDS, data))
+	rule = frappe.get_all("GPOA Regular Activity", filters={"name": row["name"]}, fields=REGULAR_FIELDS)[0]
+	g = frappe.db.get_value("GPOA", data["gpoa"], ["name", "year", "status"], as_dict=True)
+	sync = _sync_rule(rule, g, _default_from(g))
+	row["generated"] = frappe.db.count("Church Activity", {"regular_activity": rule.name})
+	return {"row": row, "sync": sync}
 
 
 @frappe.whitelist()
@@ -370,7 +390,38 @@ def delete_regular(name, delete_generated=1):
 def preview_regular(data, year):
 	"""Dates a rule would produce, for the form's live preview."""
 	perms.require_planning_access()
-	return [str(d) for d in cal.occurrence_dates(_loads(data), int(year))]
+	rule = frappe._dict(_loads(data))
+	year = int(year)
+	dates = cal.occurrence_dates(rule, year)
+	return {
+		"dates": [str(d) for d in dates],
+		"label": cal.rule_label(rule),
+		"when": cal.rule_when(rule),
+		"clashes": _preview_clashes(rule, dates) if rule.get("on_calendar", 1) else [],
+	}
+
+
+def _preview_clashes(rule, dates):
+	"""Dates the rule would be skipped on: it overlaps a worship service
+	(and is not part of it) or its on-premises venue is taken."""
+	if not dates:
+		return []
+	values = _rule_values(frappe._dict(rule, description=rule.get("description") or "", budget_per_occurrence=0))
+	others = [
+		a for a in cal.activities_between(dates[0], dates[-1], {"status": ["in", cal.ACTIVE_STATUSES]},
+			cal.ACTIVITY_FIELDS + ["regular_activity"])
+		if not rule.get("name") or a.regular_activity != rule.get("name")
+	]
+	services, premises = cal.active_services(), cal.premises_venues()
+	out = []
+	for d in dates:
+		a = {**values, "name": None, "status": "Proposed", "start_date": d, "end_date": d}
+		found = cal.conflicts_for(a, [o for o in others if getdate(o.start_date) <= d <= getdate(o.end_date)], services, premises)
+		if (values["service_relation"]) == cal.REPLACES:
+			found = [c for c in found if c["kind"] != "service"]
+		if found:
+			out.append({"date": str(d), "message": found[0]["message"]})
+	return out
 
 
 @frappe.whitelist()
@@ -386,63 +437,214 @@ def delete_budget_request(name):
 # ------------------------------------------------------------------ generate
 
 
+# Fields a generated date copies from its rule.
+SYNCED = ("title", "department", "all_day", "start_time", "end_time", "venue", "service_relation", "budget", "details")
+
+
+def _default_from(g):
+	"""Generate from today on (or from 1 January for a future year): dates
+	already past stay as they happened."""
+	return max(getdate(f"{g.year}-01-01"), getdate(nowdate()))
+
+
+def _rule_values(r):
+	return {
+		"title": r.description,
+		"department": r.department,
+		"all_day": 1 if (r.all_day or not r.start_time) else 0,
+		"start_time": None if (r.all_day or not r.start_time) else r.start_time,
+		"end_time": None if (r.all_day or not r.start_time) else r.end_time,
+		"venue": r.venue,
+		"service_relation": r.service_relation or cal.SEPARATE,
+		"budget": flt(r.budget_per_occurrence),
+		"details": r.details,
+	}
+
+
+def _differs(doc, values):
+	for f, v in values.items():
+		old = doc.get(f)
+		if f in ("start_time", "end_time"):
+			old, v = cal.to_time(old), cal.to_time(v)
+		elif f in ("budget", "all_day"):
+			old, v = flt(old), flt(v)
+		else:
+			old, v = old or None, v or None
+		if old != v:
+			return True
+	return False
+
+
+def _sync_rule(r, g, from_date):
+	"""Make a rule's calendar dates from `from_date` on match the rule.
+
+	Dates the rule still produces are updated in place (so their names and
+	status stay); dates it no longer produces are removed; new ones are
+	added. Dates someone edited by hand, and Done or Cancelled ones, are
+	left alone. A date that would clash with another activity or a worship
+	service is skipped and reported."""
+	want = set(cal.occurrence_dates(r, g.year, from_date=from_date)) if (r.active and r.on_calendar) else set()
+	values = _rule_values(r)
+	status = "Confirmed" if g.status == "Approved" else "Proposed"
+	out = {"created": 0, "updated": 0, "removed": 0, "kept": 0, "skipped": []}
+
+	def skip(d, e):
+		frappe.clear_messages()
+		out["skipped"].append({
+			"rule": r.description, "department": r.department, "date": str(d),
+			"reason": frappe.utils.strip_html(str(e)),
+		})
+
+	taken = set()
+	existing = frappe.get_all(
+		"Church Activity",
+		filters={"regular_activity": r.name, "start_date": [">=", from_date]},
+		fields=["name", "start_date", "manually_edited", "status"],
+		order_by="start_date asc",
+	)
+	for a in existing:
+		d = getdate(a.start_date)
+		if a.manually_edited or a.status not in cal.ACTIVE_STATUSES:
+			taken.add(d)
+			out["kept"] += 1
+			continue
+		if d not in want or d in taken:
+			frappe.delete_doc("Church Activity", a.name, ignore_permissions=True)
+			out["removed"] += 1
+			continue
+		taken.add(d)
+		doc = frappe.get_doc("Church Activity", a.name)
+		if not _differs(doc, values):
+			continue
+		doc.update(values)
+		doc.flags.from_generator = True
+		try:
+			doc.save(ignore_permissions=True)
+			out["updated"] += 1
+		except frappe.ValidationError as e:
+			# The changed rule clashes on this date: drop the old date and say so.
+			frappe.delete_doc("Church Activity", a.name, ignore_permissions=True)
+			out["removed"] += 1
+			skip(d, e)
+
+	for d in sorted(want - taken):
+		doc = frappe.get_doc({
+			"doctype": "Church Activity",
+			"gpoa": g.name,
+			"regular_activity": r.name,
+			"status": status,
+			"start_date": d,
+			"end_date": d,
+			**values,
+		})
+		doc.flags.from_generator = True
+		try:
+			doc.insert(ignore_permissions=True)
+			out["created"] += 1
+		except frappe.ValidationError as e:
+			skip(d, e)
+	return out
+
+
 @frappe.whitelist()
 def generate_dates(gpoa, regular=None, from_date=None):
-	"""Put regular activities on the calendar as dated activities.
-
-	Re-running replaces the future dates it generated before, except dates
-	someone edited by hand. Dates that clash with another activity or a
-	worship service are skipped and reported so they can be fixed by hand."""
+	"""Bring the calendar in line with the regular activities (saving a
+	rule already does this for that rule). See `_sync_rule`."""
 	perms.require_planning_access()
 	gpoa = _require_gpoa(gpoa)
-	g = frappe.db.get_value("GPOA", gpoa, ["year", "status"], as_dict=True)
-	from_date = getdate(from_date) if from_date else max(getdate(f"{g.year}-01-01"), getdate(nowdate()))
-	filters = {"gpoa": gpoa, "active": 1, "on_calendar": 1}
+	g = frappe.db.get_value("GPOA", gpoa, ["name", "year", "status"], as_dict=True)
+	from_date = getdate(from_date) if from_date else _default_from(g)
+	filters = {"gpoa": gpoa}
 	if regular:
 		filters["name"] = regular
 	rules = frappe.get_all("GPOA Regular Activity", filters=filters, fields=REGULAR_FIELDS)
 	allowed = perms.planning_departments()
-	rules = [r for r in rules if allowed is None or r.department in allowed]
-	status = "Confirmed" if g.status == "Approved" else "Proposed"
-
-	created, kept, skipped = 0, 0, []
+	total = {"created": 0, "updated": 0, "removed": 0, "kept": 0, "skipped": []}
 	for r in rules:
-		existing = frappe.get_all(
-			"Church Activity",
-			filters={"regular_activity": r.name, "start_date": [">=", from_date]},
-			fields=["name", "start_date", "manually_edited", "status"],
-		)
-		keep_dates = set()
-		for a in existing:
-			if a.manually_edited or a.status not in cal.ACTIVE_STATUSES:
-				keep_dates.add(getdate(a.start_date))
-				kept += 1
-			else:
-				frappe.delete_doc("Church Activity", a.name, ignore_permissions=True)
-		for d in cal.occurrence_dates(r, g.year, from_date=from_date):
-			if d in keep_dates:
-				continue
-			doc = frappe.get_doc({
-				"doctype": "Church Activity",
-				"title": r.description,
-				"department": r.department,
-				"gpoa": gpoa,
-				"regular_activity": r.name,
-				"status": status,
-				"start_date": d,
-				"end_date": d,
-				"all_day": 1 if (r.all_day or not r.start_time) else 0,
-				"start_time": r.start_time,
-				"end_time": r.end_time,
-				"venue": r.venue,
-				"service_relation": r.service_relation or cal.SEPARATE,
-				"budget": r.budget_per_occurrence,
-			})
-			doc.flags.from_generator = True
-			try:
-				doc.insert(ignore_permissions=True)
-				created += 1
-			except frappe.ValidationError as e:
-				frappe.clear_messages()
-				skipped.append({"rule": r.description, "department": r.department, "date": str(d), "reason": frappe.utils.strip_html(str(e))})
-	return {"created": created, "kept": kept, "skipped": skipped}
+		if allowed is not None and r.department not in allowed:
+			continue
+		res = _sync_rule(r, g, from_date)
+		for k in ("created", "updated", "removed", "kept"):
+			total[k] += res[k]
+		total["skipped"] += res["skipped"]
+	return total
+
+
+# ------------------------------------------------------------------ report
+
+
+def department_budget(year):
+	"""Per department for one GPOA year: the budget of its regular
+	activities, the cost of its planned (one-time) events, and its budget
+	requests, with the lines behind each total."""
+	name = _gpoa_name(year)
+	if not name:
+		return None
+	depts = defaultdict(lambda: {
+		"regular": 0.0, "events": 0.0, "requests": 0.0,
+		"regular_rows": [], "event_rows": [], "request_rows": [],
+	})
+	for r in frappe.get_all(
+		"GPOA Regular Activity", filters={"gpoa": name, "active": 1}, fields=REGULAR_FIELDS,
+		order_by="description asc",
+	):
+		d = depts[r.department]
+		d["regular"] += flt(r.annual_budget)
+		d["regular_rows"].append({
+			"name": r.name, "title": r.description, "repeat": cal.rule_label(r), "when": cal.rule_when(r),
+			"per": flt(r.budget_per_occurrence), "occurrences": r.occurrences or 0,
+			"amount": flt(r.annual_budget), "on_calendar": r.on_calendar,
+		})
+	for a in frappe.get_all(
+		"Church Activity",
+		filters={"gpoa": name, "status": ["!=", "Cancelled"], "regular_activity": ["is", "not set"]},
+		fields=["name", "title", "department", "status", "start_date", "end_date", "budget"],
+		order_by="start_date asc",
+		limit_page_length=0,
+	):
+		d = depts[a.department]
+		d["events"] += flt(a.budget)
+		d["event_rows"].append({
+			"name": a.name, "title": a.title, "status": a.status, "start_date": str(a.start_date),
+			"end_date": str(a.end_date or a.start_date), "amount": flt(a.budget),
+		})
+	for b in frappe.get_all(
+		"GPOA Budget Request", filters={"gpoa": name, "status": ["!=", "Declined"]},
+		fields=["name", "description", "department", "area", "amount", "status"], order_by="creation asc",
+	):
+		d = depts[b.department]
+		d["requests"] += flt(b.amount)
+		d["request_rows"].append({
+			"name": b.name, "title": b.description, "area": b.area, "status": b.status, "amount": flt(b.amount),
+		})
+	rows = []
+	for dept, d in depts.items():
+		d["department"] = dept
+		d["activities"] = d["regular"] + d["events"]
+		d["total"] = d["activities"] + d["requests"]
+		rows.append(d)
+	rows.sort(key=lambda d: (-d["total"], d["department"] or ""))
+	return rows
+
+
+@frappe.whitelist()
+def get_budget_report(year):
+	"""Budget per department and the total cost of the planned events."""
+	perms.require_planning_access()
+	year = int(year)
+	rows = department_budget(year)
+	if rows is None:
+		return {"exists": False, "year": year}
+	keys = ("regular", "events", "requests", "activities", "total")
+	return {
+		"exists": True,
+		"year": year,
+		"gpoa": _gpoa_name(year),
+		"rows": rows,
+		"totals": {k: sum(r[k] for r in rows) for k in keys},
+		"counts": {
+			"regular": sum(len(r["regular_rows"]) for r in rows),
+			"events": sum(len(r["event_rows"]) for r in rows),
+			"requests": sum(len(r["request_rows"]) for r in rows),
+		},
+	}

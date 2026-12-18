@@ -29,7 +29,7 @@ class ChurchActivity(Document):
 		self.set_gpoa()
 		self.guard_approval()
 		if self.regular_activity and not self.is_new() and not self.flags.from_generator:
-			if any(self.has_value_changed(f) for f in SCHEDULE_FIELDS + ("title", "budget")):
+			if any(self.has_value_changed(f) for f in SCHEDULE_FIELDS + ("title", "budget", "details")):
 				self.manually_edited = 1
 		if self.flags.skip_conflict_check:
 			return

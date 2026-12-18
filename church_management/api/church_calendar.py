@@ -9,7 +9,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import getdate, now_datetime
+from frappe.utils import add_days, getdate, now_datetime
 
 from church_management.api import permissions as perms
 from church_management.api.gpoa import ACTIVITY_FIELDS, published_gpoas
@@ -23,8 +23,11 @@ PUBLIC_FIELDS = (
 EDITABLE = (
 	"title", "department", "status", "start_date", "end_date", "all_day", "start_time", "end_time",
 	"venue", "location_details", "service_relation", "budget", "transport_needed", "headcount",
-	"notes", "is_public",
+	"notes", "is_public", "details",
 )
+# Music scheduling reads these two by name (api/music_schedule.py), so they
+# can be retimed or switched off but not deleted.
+MUSIC_SERVICES = ("Morning Worship", "Evening Worship")
 MAX_RANGE_DAYS = 400
 
 
@@ -106,6 +109,8 @@ def get_calendar(from_date, to_date, include_proposed=1, include_cancelled=0):
 		"replaced": replaced,
 		"planner": planner,
 		"published_years": frappe.get_all("GPOA", filters={"calendar_published": 1}, pluck="year", order_by="year asc"),
+		# Years that have a GPOA, so planners can add regular activities to them.
+		"gpoa_years": frappe.get_all("GPOA", pluck="year", order_by="year asc") if planner else [],
 		"departments": frappe.get_all("Department Name", pluck="name", order_by="name asc"),
 	}
 
@@ -216,3 +221,111 @@ def add_venue(venue_name, on_premises=0):
 	return frappe.get_doc({
 		"doctype": "Church Venue", "venue_name": venue_name, "on_premises": 1 if int(on_premises) else 0,
 	}).insert(ignore_permissions=True).name
+
+
+# ------------------------------------------------------------------ worship services
+
+
+def _service_rows():
+	rows = frappe.get_all(
+		"Worship Service",
+		fields=["name", "service_name", "weekday", "start_time", "end_time", "venue", "active"],
+		order_by="active desc, start_time asc",
+	)
+	order = {d: i for i, d in enumerate(("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"))}
+	rows.sort(key=lambda s: (not s.active, order.get(s.weekday, 9), str(s.start_time)))
+	for s in rows:
+		s["start_time"] = _time_str(s.start_time)
+		s["end_time"] = _time_str(s.end_time)
+		s["locked"] = s.name in MUSIC_SERVICES
+	return rows
+
+
+@frappe.whitelist()
+def get_services():
+	"""The weekly worship services, for the services editor."""
+	perms.require_planning_access()
+	return {
+		"services": _service_rows(),
+		"can_edit": perms.is_planning_admin(),
+		"venues": frappe.get_all("Church Venue", filters={"active": 1}, pluck="name", order_by="name asc"),
+	}
+
+
+@frappe.whitelist()
+def save_services(services):
+	"""Replace the weekly worship services with the list given: rows with a
+	`name` are updated, rows without one are added, and services left out
+	are deleted (the two the music team uses are switched off instead)."""
+	perms.require_planning_admin()
+	services = _loads(services)
+	if not isinstance(services, list):
+		frappe.throw(_("Send a list of services."))
+
+	clean = []
+	for s in services:
+		label = (s.get("service_name") or "").strip()
+		start, end = cal.to_time(s.get("start_time")), cal.to_time(s.get("end_time"))
+		if not label:
+			frappe.throw(_("Give every service a name."))
+		if not (start and end) or end <= start:
+			frappe.throw(_("{0}: the end time must be after the start time.").format(label))
+		if s.get("weekday") not in cal.WEEKDAYS:
+			frappe.throw(_("{0}: choose a day.").format(label))
+		clean.append(frappe._dict(
+			name=s.get("name"), service_name=label, weekday=s["weekday"], start=start, end=end,
+			venue=s.get("venue") or None, active=1 if int(s.get("active", 1) or 0) else 0,
+		))
+
+	names = [c.service_name.lower() for c in clean]
+	if len(set(names)) != len(names):
+		frappe.throw(_("Two services have the same name."))
+	active = [c for c in clean if c.active]
+	for i, a in enumerate(active):
+		for b in active[i + 1:]:
+			if a.weekday == b.weekday and a.start < b.end and b.start < a.end:
+				frappe.throw(_("{0} and {1} overlap on {2}.").format(a.service_name, b.service_name, a.weekday))
+
+	kept = {c.name for c in clean if c.name}
+	for name in frappe.get_all("Worship Service", pluck="name"):
+		if name in kept:
+			continue
+		if name in MUSIC_SERVICES:
+			frappe.db.set_value("Worship Service", name, "active", 0)
+		else:
+			frappe.delete_doc("Worship Service", name, ignore_permissions=True)
+
+	for c in clean:
+		if c.name and frappe.db.exists("Worship Service", c.name):
+			doc = frappe.get_doc("Worship Service", c.name)
+			if c.service_name != doc.service_name:
+				if c.name in MUSIC_SERVICES:
+					frappe.throw(_("{0} is used by the music team schedule and keeps its name.").format(c.name))
+				if frappe.db.exists("Worship Service", c.service_name):
+					frappe.throw(_("A service named {0} already exists.").format(c.service_name))
+				# Nothing links to a service, so a rename is a fresh record.
+				frappe.delete_doc("Worship Service", c.name, ignore_permissions=True)
+				doc = frappe.new_doc("Worship Service")
+				doc.service_name = c.service_name
+		else:
+			if frappe.db.exists("Worship Service", c.service_name):
+				frappe.throw(_("A service named {0} already exists.").format(c.service_name))
+			doc = frappe.new_doc("Worship Service")
+			doc.service_name = c.service_name
+		doc.weekday = c.weekday
+		doc.start_time = c.start.strftime("%H:%M:%S")
+		doc.end_time = c.end.strftime("%H:%M:%S")
+		doc.venue = c.venue
+		doc.active = c.active
+		doc.save(ignore_permissions=True)
+
+	# Activities from today on that now overlap a service, so the planner can fix them.
+	today = getdate()
+	upcoming = cal.activities_between(today, add_days(today, 365), {"status": ["in", cal.ACTIVE_STATUSES]})
+	cal.annotate(upcoming)
+	clashes = [
+		{"name": a.name, "title": a.title, "department": a.department, "start_date": str(a.start_date)}
+		for a in upcoming
+		if any(c["kind"] == "service" for c in a["conflicts"]) and (a.service_relation or cal.SEPARATE) == cal.SEPARATE
+	]
+	return {"services": _service_rows(), "clashes": clashes}

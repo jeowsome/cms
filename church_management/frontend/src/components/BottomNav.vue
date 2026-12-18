@@ -49,7 +49,14 @@ const allItems = computed(() => {
     if (!session.isLeader || session.churchMember) music.push({ label: "My slots", to: "/music/me", icon: "calendar", group: "music" });
     music.push({ label: "Songs", to: "/music/songs", icon: "songs", group: "music" });
   }
-  const planning = session.hasPlanningAccess ? [{ label: "Calendar", to: "/calendar", icon: "calendar", group: "planning" }] : [];
+  const planning = session.hasPlanningAccess
+    ? [
+        { label: "Calendar", to: "/calendar", icon: "calendar", group: "planning" },
+        { label: "GPOA", to: "/gpoa", icon: "clipboard", group: "planning", exclude: ["/gpoa/regular", "/gpoa/report"] },
+        { label: "Regular", to: "/gpoa/regular", icon: "repeat", group: "planning" },
+        { label: "Budget", to: "/gpoa/report", icon: "chart", group: "planning" },
+      ]
+    : [];
   const finance = session.hasFinanceAccess
     ? [
         { label: "Collections", to: "/collections", icon: "inbox", group: "finance" },
@@ -71,10 +78,11 @@ const MAX = 5;
 const navItems = computed(() => (allItems.value.length <= MAX ? allItems.value : allItems.value.slice(0, MAX - 1)));
 const moreItems = computed(() => (allItems.value.length <= MAX ? [] : allItems.value.slice(MAX - 1)));
 const moreOpen = ref(false);
-const moreActive = computed(() => moreItems.value.some((i) => isActive(i.to)));
+const moreActive = computed(() => moreItems.value.some((i) => isActive(i.to, i.exclude)));
 watch(() => route.path, () => (moreOpen.value = false));
 
-function isActive(path) {
+function isActive(path, exclude) {
+  if ([].concat(exclude || []).some((ex) => route.path === ex || route.path.startsWith(ex + "/"))) return false;
   return route.path === path || route.path.startsWith(path + "/");
 }
 const activeText = computed(() => (isMusic.value ? "text-[#A91038]" : "text-brand-600"));
@@ -92,6 +100,9 @@ const ICONS = {
   more: "M6.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM12.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM18.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z",
 };
 ICONS.songs = ICONS.music;
+ICONS.clipboard = "M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25Z";
+ICONS.repeat = "M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99";
+ICONS.chart = "M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z";
 </script>
 
 <template>
@@ -107,14 +118,14 @@ ICONS.songs = ICONS.music;
         :key="item.to"
         :to="item.to"
         class="relative flex flex-1 flex-col items-center justify-center gap-1 transition-colors"
-        :class="isActive(item.to) ? activeText : 'text-stone-400 active:text-stone-600'"
-        :aria-current="isActive(item.to) ? 'page' : undefined"
+        :class="isActive(item.to, item.exclude) ? activeText : 'text-stone-400 active:text-stone-600'"
+        :aria-current="isActive(item.to, item.exclude) ? 'page' : undefined"
       >
-        <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" :stroke-width="isActive(item.to) ? 1.9 : 1.5">
+        <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" :stroke-width="isActive(item.to, item.exclude) ? 1.9 : 1.5">
           <path stroke-linecap="round" stroke-linejoin="round" :d="ICONS[item.icon]" />
         </svg>
-        <span class="text-[11px] leading-none" :class="isActive(item.to) ? 'font-bold' : 'font-medium'">{{ item.label }}</span>
-        <span v-if="isActive(item.to)" class="absolute top-0 h-[3px] w-8 rounded-b-full" :class="activeDot" />
+        <span class="text-[11px] leading-none" :class="isActive(item.to, item.exclude) ? 'font-bold' : 'font-medium'">{{ item.label }}</span>
+        <span v-if="isActive(item.to, item.exclude)" class="absolute top-0 h-[3px] w-8 rounded-b-full" :class="activeDot" />
       </RouterLink>
       <button
         v-if="moreItems.length"
@@ -151,7 +162,7 @@ ICONS.songs = ICONS.music;
             :to="item.to"
             role="menuitem"
             class="flex min-h-[48px] items-center gap-3 rounded-2xl px-3 transition hover:bg-stone-50"
-            :class="isActive(item.to) ? 'bg-stone-50 ' + activeText : 'text-stone-700'"
+            :class="isActive(item.to, item.exclude) ? 'bg-stone-50 ' + activeText : 'text-stone-700'"
           >
             <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F7F5F0]">
               <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.6"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS[item.icon]" /></svg>

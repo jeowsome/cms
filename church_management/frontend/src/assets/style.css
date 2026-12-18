@@ -95,3 +95,29 @@
   }
 }
 
+
+/* Markdown text: rendered descriptions (MarkdownView) and the editor
+   (MarkdownEditor). The app has no typography plugin, so lists, headings
+   and paragraphs get their spacing here. */
+.md-content { @apply text-sm text-gray-700 leading-6 break-words; }
+.md-content > * + * { @apply mt-2; }
+.md-content ul { @apply list-disc pl-5; }
+.md-content ol { @apply list-decimal pl-5; }
+.md-content li > ul, .md-content li > ol { @apply mt-1; }
+.md-content li + li { @apply mt-0.5; }
+.md-content li > p { @apply m-0; }
+.md-content h1, .md-content h2, .md-content h3 { @apply font-bold text-gray-900; }
+.md-content h1 { @apply text-base; }
+.md-content h2, .md-content h3 { @apply text-sm; }
+.md-content strong { @apply font-semibold text-gray-900; }
+.md-content a { @apply text-brand-700 underline; }
+.md-content blockquote { @apply border-l-4 border-gray-200 pl-3 text-gray-500; }
+.md-content code { @apply rounded bg-gray-100 px-1 text-[12px]; }
+.md-content hr { @apply border-gray-200; }
+.md-compact.md-content { @apply text-xs leading-5 text-gray-500; }
+.md-compact.md-content > * + * { @apply mt-1; }
+.md-editor .ProseMirror { @apply min-h-[6rem] outline-none px-3.5 py-2.5; }
+.md-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  @apply pointer-events-none float-left h-0 text-gray-400;
+}

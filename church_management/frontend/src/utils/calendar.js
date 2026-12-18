@@ -14,7 +14,31 @@ export const RELATIONS = [
 export const STATUSES = ["Proposed", "Confirmed", "Done", "Cancelled"];
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-export const FREQUENCIES = ["Weekly", "Twice a Month", "Monthly", "Every 2 Months", "Quarterly", "Thrice a Year", "Yearly"];
+/** How a regular activity repeats. `value` is what the server stores; the
+ * label is what planners read. Monthly rules run on the weeks picked
+ * (two weeks = twice a month). Custom = every N weeks or months. */
+export const REPEATS = [
+  { value: "Weekly", label: "Every week", unit: "week", every: 1 },
+  { value: "Every 2 Weeks", label: "Every other week", unit: "week", every: 2 },
+  { value: "Monthly", label: "Every month", hint: "pick 2 weeks for twice a month", unit: "month", every: 1 },
+  { value: "Every 2 Months", label: "Every other month", unit: "month", every: 2 },
+  { value: "Quarterly", label: "Quarterly", hint: "every 3 months", unit: "month", every: 3 },
+  { value: "Thrice a Year", label: "3× a year", hint: "every 4 months", unit: "month", every: 4 },
+  { value: "Twice a Year", label: "Twice a year", hint: "every 6 months", unit: "month", every: 6 },
+  { value: "Yearly", label: "Once a year", unit: "month", every: 12 },
+  { value: "Custom", label: "Custom…", hint: "every N weeks or months" },
+];
+export function repeatStep(r) {
+  if (r.frequency === "Custom") {
+    return { unit: r.repeat_unit === "Weeks" ? "week" : "month", every: Math.max(1, Number(r.repeat_every) || 1) };
+  }
+  const p = REPEATS.find((x) => x.value === r.frequency);
+  return p ? { unit: p.unit, every: p.every } : { unit: "month", every: 1 };
+}
+export const WEEK_CHOICES = [
+  { value: "1", label: "1st" }, { value: "2", label: "2nd" }, { value: "3", label: "3rd" },
+  { value: "4", label: "4th" }, { value: "5", label: "5th" }, { value: "last", label: "Last" },
+];
 
 const PALETTE = {
   sky: { dot: "bg-sky-500", chip: "bg-sky-50 text-sky-900 ring-sky-200", bar: "border-l-sky-500" },
@@ -154,30 +178,4 @@ export function servicesOn(date, services, replaced) {
 
 export function peso(v, digits = 0) {
   return new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v || 0);
-}
-
-const ORD = { 1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th" };
-/** "2nd & 4th Sunday", "Every Sunday", "1st Sunday · every 2 months from Mar". */
-export function describeRule(r) {
-  const weeks = String(r.weeks_of_month || "")
-    .toLowerCase()
-    .match(/last|\d/g) || [];
-  const wd = r.weekday || "Sunday";
-  let base;
-  if (r.frequency === "Weekly" && !weeks.length) base = `Every ${wd}`;
-  else {
-    const w = weeks.length ? weeks : r.frequency === "Twice a Month" ? ["1", "3"] : ["1"];
-    base = `${w.map((x) => (x === "last" ? "last" : ORD[x] || x)).join(" & ")} ${wd}`;
-  }
-  const months = String(r.months || "").match(/\d+/g);
-  if (months?.length) return `${base} · ${months.map((m) => MONTHS[Number(m) - 1]?.slice(0, 3)).filter(Boolean).join(", ")}`;
-  const start = MONTHS[(Number(r.start_month) || 1) - 1].slice(0, 3);
-  switch (r.frequency) {
-    case "Every 2 Months": return `${base} · every 2 months from ${start}`;
-    case "Quarterly": return `${base} · quarterly from ${start}`;
-    case "Thrice a Year": return `${base} · 3× a year from ${start}`;
-    case "Yearly": return `${base} of ${MONTHS[(Number(r.start_month) || 1) - 1]}`;
-    case "Weekly": return base;
-    default: return `${base} · monthly`;
-  }
 }

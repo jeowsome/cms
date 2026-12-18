@@ -8,10 +8,13 @@
   "gpoa",
   "department",
   "description",
+  "details",
   "active",
   "on_calendar",
   "section_rule",
   "frequency",
+  "repeat_every",
+  "repeat_unit",
   "weekday",
   "weeks_of_month",
   "column_break_r1",
@@ -53,9 +56,15 @@
   {
    "fieldname": "description",
    "fieldtype": "Data",
-   "label": "Description",
+   "label": "Activity",
    "reqd": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "details",
+   "fieldtype": "Markdown Editor",
+   "label": "Description",
+   "description": "What the activity is about. Markdown: \"- \" starts a list, **bold**, _italic_."
   },
   {
    "fieldname": "active",
@@ -78,11 +87,28 @@
   {
    "fieldname": "frequency",
    "fieldtype": "Select",
-   "label": "Frequency",
+   "label": "Repeats",
    "reqd": 1,
    "in_list_view": 1,
    "default": "Monthly",
-   "options": "Weekly\nTwice a Month\nMonthly\nEvery 2 Months\nQuarterly\nThrice a Year\nYearly"
+   "options": "Weekly\nEvery 2 Weeks\nMonthly\nEvery 2 Months\nQuarterly\nThrice a Year\nTwice a Year\nYearly\nCustom",
+   "description": "Monthly rules run on the weeks picked below: pick two weeks for twice a month. Custom repeats every N weeks or months."
+  },
+  {
+   "fieldname": "repeat_every",
+   "fieldtype": "Int",
+   "label": "Every",
+   "default": "1",
+   "depends_on": "eval:doc.frequency=='Custom'",
+   "description": "For Custom: repeat every this many weeks or months."
+  },
+  {
+   "fieldname": "repeat_unit",
+   "fieldtype": "Select",
+   "label": "Unit",
+   "options": "Weeks\nMonths",
+   "default": "Months",
+   "depends_on": "eval:doc.frequency=='Custom'"
   },
   {
    "fieldname": "weekday",
@@ -95,7 +121,7 @@
    "fieldname": "weeks_of_month",
    "fieldtype": "Data",
    "label": "Weeks of Month",
-   "description": "Which weeks: 1, 2, 3, 4, 5 or last. E.g. \"2,4\" or \"1,last\". Blank = every week (weekly) or 1st week."
+   "description": "Which weeks of the month: 1, 2, 3, 4, 5 or last. E.g. \"2,4\" (twice a month) or \"1,last\". Blank = 1st week. Not used by weekly rules."
   },
   {
    "fieldname": "column_break_r1",
@@ -106,7 +132,7 @@
    "fieldtype": "Int",
    "label": "Starting Month",
    "default": "1",
-   "description": "1-12, for every-2-months, quarterly, thrice-a-year and yearly."
+   "description": "1-12: the month the rule starts from (every-N-months and every-other-week rules count from it)."
   },
   {
    "fieldname": "months",
@@ -189,7 +215,7 @@
  "index_web_pages_for_search": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-11-23 00:00:00.000000",
+ "modified": "2026-12-17 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Church Management",
  "name": "GPOA Regular Activity",
