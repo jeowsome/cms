@@ -2,7 +2,7 @@
 import MusicHeader from "@/components/MusicHeader.vue";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
-import { call } from "@/composables/useFrappeApi";
+import { call, upload } from "@/composables/useFrappeApi";
 import { useSessionStore } from "@/stores/session";
 
 const router = useRouter();
@@ -54,18 +54,12 @@ function toggleSkill(id) {
 async function uploadImage(e) {
   const file = e.target.files?.[0];
   if (!file) return;
-  const fd = new FormData();
-  fd.append("file", file);
-  fd.append("is_private", "0");
-  fd.append("folder", "Home/Attachments");
-  const res = await fetch("/api/method/upload_file", {
-    method: "POST",
-    headers: { "X-Frappe-CSRF-Token": window.csrfToken || "" },
-    body: fd,
-  });
-  if (!res.ok) { msg.value = "Image upload failed."; return; }
-  const json = await res.json();
-  draft.value.profile_image = json.message?.file_url || json.file_url || "";
+  try {
+    const doc = await upload(file, { is_private: "0", folder: "Home/Attachments" });
+    draft.value.profile_image = doc?.file_url || "";
+  } catch {
+    msg.value = "Image upload failed.";
+  }
 }
 
 async function save() {

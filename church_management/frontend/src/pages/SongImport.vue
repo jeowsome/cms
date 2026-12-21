@@ -6,7 +6,7 @@
  */
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import { call } from "@/composables/useFrappeApi";
+import { call, upload as uploadFile } from "@/composables/useFrappeApi";
 import { useSongsStore } from "@/stores/songs";
 import { MAJOR_KEYS, MINOR_KEYS } from "@/utils/chords";
 import { tagClass } from "@/utils/songTags";
@@ -47,18 +47,8 @@ function removeFile(i) {
 }
 
 async function upload(file) {
-  const fd = new FormData();
-  fd.append("file", file, file.name);
-  fd.append("is_private", "1");
-  fd.append("folder", "Home/Attachments");
-  const res = await fetch("/api/method/upload_file", {
-    method: "POST",
-    headers: { "X-Frappe-CSRF-Token": window.csrfToken || "" },
-    body: fd,
-  });
-  if (!res.ok) throw new Error(`Upload failed (${res.status})`);
-  const json = await res.json();
-  return json.message?.file_url;
+  const doc = await uploadFile(file, { is_private: "1", folder: "Home/Attachments" });
+  return doc?.file_url;
 }
 
 async function processOne(file) {

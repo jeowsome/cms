@@ -42,10 +42,40 @@ function serverMessages(error) {
   }
 }
 
-async function request(url, options = {}) {
+/*
+ * A page keeps the CSRF token it was rendered with. After a login in another
+ * tab, a session expiry or a server restart that token is stale and every POST
+ * fails with CSRFTokenError (HTTP 400). Fetch the live token once (shared by
+ * all requests failing at the same moment) and retry each request one time.
+ */
+let tokenRefresh = null;
+
+function refreshCsrfToken() {
+  if (!tokenRefresh) {
+    tokenRefresh = fetch("/api/method/church_management.api.session.csrf_token", {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((data) => {
+        const token = data.message || "";
+        window.csrfToken = token;
+        if (window.frappe) window.frappe.csrf_token = token;
+        return token;
+      })
+      .catch(() => "")
+      .finally(() => {
+        tokenRefresh = null;
+      });
+  }
+  return tokenRefresh;
+}
+
+async function request(url, options = {}, retried = false) {
+  const isForm = options.body instanceof FormData;
   const headers = {
     Accept: "application/json",
-    "Content-Type": "application/json",
+    ...(isForm ? {} : { "Content-Type": "application/json" }),
     "X-Frappe-CSRF-Token": getCsrfToken(),
     ...options.headers,
   };
@@ -54,6 +84,10 @@ async function request(url, options = {}) {
 
   if (!res.ok) {
     const error = await res.json().catch(() => ({ message: res.statusText }));
+    if (res.status === 400 && error.exc_type === "CSRFTokenError" && !retried) {
+      await refreshCsrfToken();
+      return request(url, options, true);
+    }
     const messages = serverMessages(error);
     const exception = (error.exception || "").replace(/^[\w.]+:\s*/, "");
     const err = new Error(messages[0] || error.message || plainText(exception) || `HTTP ${res.status}`);
@@ -126,6 +160,19 @@ export function deleteDoc(doctype, name) {
   });
 }
 
+/**
+ * Upload a file through Frappe's upload_file; returns the response message
+ * (the File doc, with file_url).
+ * @param {File} file
+ * @param {object} fields - Extra form fields (is_private, folder, ...)
+ */
+export function upload(file, fields = {}) {
+  const fd = new FormData();
+  fd.append("file", file, file.name);
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  return request("/api/method/upload_file", { method: "POST", body: fd });
+}
+
 export function useFrappeApi() {
-  return { call, getList, getDoc, saveDoc, deleteDoc };
+  return { call, getList, getDoc, saveDoc, deleteDoc, upload };
 }
