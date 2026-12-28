@@ -1,6 +1,6 @@
 <script setup>
 /** Leader workspace: a month of Sunday services — slots, auto-fill, songs, publish, attendance. */
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { call } from "@/composables/useFrappeApi";
 import { useRealtime } from "@/composables/useRealtime";
 import { useSessionStore } from "@/stores/session";
@@ -48,6 +48,7 @@ function go(delta) {
   const m = shiftMonth(month.value, year.value, delta);
   month.value = m.month;
   year.value = m.year;
+  statusFilter.value = null;
   load(true);
 }
 
@@ -74,6 +75,64 @@ const totals = computed(() => {
   }
   return t;
 });
+const filledPct = computed(() => (totals.value.slots ? Math.round((100 * (totals.value.accepted + totals.value.assigned)) / totals.value.slots) : 0));
+
+// Tap a count to see only those slots. Like the counts, it covers upcoming Sundays.
+const STATUS_FILTERS = [
+  { id: "accepted", label: "accepted", cls: "bg-emerald-50 text-emerald-800 ring-emerald-200", on: "bg-emerald-700 text-white ring-emerald-700" },
+  { id: "assigned", label: "waiting", cls: "bg-amber-50 text-amber-800 ring-amber-200", on: "bg-amber-700 text-white ring-amber-700" },
+  { id: "open", label: "open", cls: "bg-rose-50 text-rose-700 ring-rose-200", on: "bg-rose-700 text-white ring-rose-700" },
+];
+const statusFilter = ref(null);
+const activeFilter = computed(() => STATUS_FILTERS.find((f) => f.id === statusFilter.value));
+const isCounted = (svc, x) => !svc.is_past && (x.required || x.member);
+function slotsOf(svc) {
+  return statusFilter.value ? svc.slots.filter((x) => isCounted(svc, x) && x.status === statusFilter.value) : svc.slots;
+}
+const shownDays = computed(() => (statusFilter.value ? days.value.filter((d) => d.services.some((s) => slotsOf(s).length)) : days.value));
+const openCount = (day) => day.services.reduce((n, s) => n + s.slots.filter((x) => isCounted(s, x) && x.status === "open").length, 0);
+
+// How many slots each person has on a Sunday, morning and evening together.
+const slotLoad = computed(() => {
+  const out = {};
+  for (const s of board.value?.services || []) {
+    const day = (out[s.date] ||= {});
+    for (const x of s.slots) if (x.member) day[x.member] = (day[x.member] || 0) + 1;
+  }
+  return out;
+});
+
+// Jump chips: scroll to a Sunday, and mark the one in view.
+const activeDay = ref(null);
+const dayId = (iso) => `sunday-${iso}`;
+function jumpTo(iso) {
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const area = document.getElementById("main-scroll-area");
+  const el = document.getElementById(dayId(iso));
+  if (!area || !el) return;
+  // Stop below the part of the header that stays pinned (its `top` is negative).
+  const head = area.querySelector("header");
+  const pinned = head ? head.offsetHeight + (parseFloat(getComputedStyle(head).top) || 0) : 0;
+  const top = area.scrollTop + el.getBoundingClientRect().top - area.getBoundingClientRect().top - pinned - 12;
+  area.scrollTo({ top, behavior: calm ? "auto" : "smooth" });
+}
+let spy = null;
+const inView = new Set();
+watch(shownDays, async (list) => {
+  await nextTick();
+  spy?.disconnect();
+  inView.clear();
+  spy = new IntersectionObserver((entries) => {
+    for (const e of entries) e.isIntersecting ? inView.add(e.target.id) : inView.delete(e.target.id);
+    activeDay.value = shownDays.value.find((d) => inView.has(dayId(d.date)))?.date || activeDay.value;
+  }, { root: document.getElementById("main-scroll-area"), rootMargin: "-120px 0px -55% 0px" });
+  for (const d of list) {
+    const el = document.getElementById(dayId(d.date));
+    if (el) spy.observe(el);
+  }
+}, { flush: "post" });
+onBeforeUnmount(() => spy?.disconnect());
+
 const restCount = computed(() => (board.value?.members || []).filter((m) => m.needs_rest).length);
 const status = computed(() => board.value?.schedule?.status || "Not started");
 
@@ -179,6 +238,32 @@ function attendanceSummary(day) {
         <span class="min-w-[7.5rem] px-2 text-center text-sm font-bold text-stone-900">{{ month }} {{ year }}</span>
         <button class="flex h-8 w-8 items-center justify-center rounded-lg text-stone-600 hover:bg-white" aria-label="Next month" @click="go(1)">›</button>
       </div>
+      <template v-if="!loading && days.length > 1" #strip>
+        <div class="flex items-center gap-1.5 overflow-x-auto px-4 py-1.5 scrollbar-hide md:px-6" role="group" aria-label="Jump to a Sunday">
+          <button
+            v-if="activeFilter"
+            class="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-bold ring-1"
+            :class="activeFilter.on"
+            aria-label="Show every slot again"
+            @click="statusFilter = null"
+          >Only {{ activeFilter.label }} <span aria-hidden="true">✕</span></button>
+          <button
+            v-for="d in shownDays" :key="d.date"
+            class="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-bold ring-1 transition"
+            :class="activeDay === d.date ? 'bg-stone-900 text-white ring-stone-900' : 'bg-white text-stone-700 ring-stone-200 hover:ring-stone-300'"
+            :aria-current="activeDay === d.date ? 'true' : undefined"
+            @click="jumpTo(d.date)"
+          >
+            {{ fmtDate(d.date, { month: "short", day: "numeric" }) }}
+            <span
+              v-if="openCount(d)"
+              class="inline-flex min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] leading-[18px]"
+              :class="activeDay === d.date ? 'bg-white/20' : 'bg-rose-100 text-rose-800'"
+              :title="`${openCount(d)} open`"
+            >{{ openCount(d) }}<span class="sr-only"> open</span></span>
+          </button>
+        </div>
+      </template>
     </MusicHeader>
 
     <div v-if="loading" class="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
@@ -190,7 +275,7 @@ function attendanceSummary(day) {
       <!-- Month summary + actions -->
       <section class="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-stone-200/80 md:p-5">
         <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <div class="flex flex-wrap items-start gap-x-6 gap-y-3">
             <div>
               <p class="text-xs font-semibold text-stone-500">Status</p>
               <p class="mt-0.5 inline-flex items-center gap-2 font-display text-lg font-bold" :class="status === 'Published' ? 'text-emerald-700' : 'text-stone-900'">
@@ -200,20 +285,27 @@ function attendanceSummary(day) {
             <div>
               <p class="text-xs font-semibold text-stone-500">Filled</p>
               <p class="mt-0.5 font-display text-lg font-bold text-stone-900">{{ totals.accepted + totals.assigned }}<span class="text-stone-500">/{{ totals.slots }}</span></p>
+              <div class="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-stone-100"><div class="h-full rounded-full bg-emerald-500" :style="{ width: filledPct + '%' }" /></div>
             </div>
-            <div class="flex items-center gap-1.5 text-xs font-semibold">
-              <span class="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-800 ring-1 ring-emerald-200">{{ totals.accepted }} accepted</span>
-              <span class="rounded-full bg-amber-50 px-2.5 py-1 text-amber-800 ring-1 ring-amber-200">{{ totals.assigned }} waiting</span>
-              <span class="rounded-full px-2.5 py-1 ring-1" :class="totals.open ? 'bg-rose-50 text-rose-700 ring-rose-200' : 'bg-stone-50 text-stone-500 ring-stone-200'">{{ totals.open }} open</span>
+            <div class="flex items-center gap-1.5 self-center text-xs font-semibold">
+              <button
+                v-for="f in STATUS_FILTERS" :key="f.id"
+                class="min-h-[36px] rounded-full px-3 ring-1 transition md:min-h-[30px]"
+                :class="statusFilter === f.id ? f.on : totals[f.id] ? f.cls + ' hover:brightness-95' : 'bg-stone-50 text-stone-500 ring-stone-200'"
+                :disabled="!totals[f.id] && statusFilter !== f.id"
+                :aria-pressed="statusFilter === f.id"
+                :title="statusFilter === f.id ? 'Show every slot again' : `Show only ${f.label} slots`"
+                @click="statusFilter = statusFilter === f.id ? null : f.id"
+              >{{ totals[f.id] }} {{ f.label }}</button>
             </div>
-            <div v-if="restCount" class="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+            <div v-if="restCount" class="flex items-center self-center gap-1.5 text-xs font-semibold text-amber-800">
               <span class="h-2 w-2 animate-pulse rounded-full bg-amber-500" />{{ restCount }} need rest
               <InfoTip title="Needs rest">
                 <p>Flagged after {{ board.settings.max_consecutive_before_rest }} services in a row, or 5 of the last 6. Auto-fill picks rested members first.</p>
               </InfoTip>
             </div>
           </div>
-          <div class="flex flex-wrap gap-2">
+          <div class="flex shrink-0 flex-wrap gap-2">
             <button
               v-if="session.isLeader"
               class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50 disabled:opacity-50"
@@ -264,7 +356,10 @@ function attendanceSummary(day) {
       </section>
 
       <!-- Sundays -->
-      <section v-for="day in days" :key="day.date" class="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-stone-200/80" :class="day.info.is_past ? 'opacity-90' : ''">
+      <section v-if="statusFilter && !shownDays.length" class="rounded-3xl bg-white p-8 text-center text-sm text-stone-500 ring-1 ring-stone-200/80">
+        No {{ activeFilter.label }} slots left. <button class="font-semibold text-rose-700 hover:underline" @click="statusFilter = null">Show every slot</button>
+      </section>
+      <section v-for="day in shownDays" :id="dayId(day.date)" :key="day.date" class="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-stone-200/80" :class="day.info.is_past ? 'opacity-90' : ''">
         <div class="flex flex-col gap-3 p-4 md:flex-row md:items-center md:p-5" :class="!day.info.is_past || openPast[day.date] ? 'border-b border-stone-100' : ''">
           <div class="flex items-center gap-3">
             <div class="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl" :class="isToday(day.date) ? 'bg-rose-700 text-white' : 'bg-rose-50 text-rose-800'">
@@ -307,13 +402,13 @@ function attendanceSummary(day) {
           </div>
         </div>
 
-        <div v-if="!day.info.is_past || openPast[day.date]" class="grid divide-y divide-stone-100 md:grid-cols-2 md:divide-x md:divide-y-0">
-          <div v-for="svc in day.services" :key="svc.key" class="p-4 md:p-5">
-            <div class="mb-3 flex items-center justify-between">
-              <div>
-                <p class="text-[11px] font-bold uppercase tracking-[0.14em]" :class="svc.service === 'Morning' ? 'text-rose-700' : 'text-stone-600'">{{ svc.service }}</p>
-                <p class="font-display text-lg font-bold text-stone-900">{{ fmtTime(svc.time) }}</p>
-              </div>
+        <div v-if="!day.info.is_past || openPast[day.date]" class="grid divide-y divide-stone-100 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+          <div v-for="svc in day.services" :key="svc.key" class="px-4 py-3 md:px-5 md:py-4">
+            <div class="mb-1.5 flex min-h-[32px] items-center justify-between">
+              <p class="flex items-baseline gap-2">
+                <span class="font-display text-base font-bold text-stone-900">{{ fmtTime(svc.time) }}</span>
+                <span class="text-[11px] font-bold uppercase tracking-[0.14em]" :class="svc.service === 'Morning' ? 'text-rose-700' : 'text-stone-600'">{{ svc.service }}</span>
+              </p>
               <button
                 v-if="session.isLeader && !svc.is_past && svc.slots.some((x) => x.required && !x.member)"
                 class="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50 disabled:opacity-50"
@@ -325,30 +420,42 @@ function attendanceSummary(day) {
               </button>
             </div>
 
-            <ul class="space-y-1.5">
-              <li v-for="sl in svc.slots" :key="sl.role + sl.slot_no">
+            <p v-if="statusFilter && !slotsOf(svc).length" class="py-2 text-[13px] text-stone-500">No {{ activeFilter.label }} slots</p>
+            <ul class="-mx-2 divide-y divide-stone-100">
+              <li v-for="sl in slotsOf(svc)" :key="sl.role + sl.slot_no">
                 <div
-                  class="group flex items-center gap-3 rounded-2xl p-2 pr-3 transition"
+                  class="flex min-h-[48px] items-center gap-2.5 px-2 py-1 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-stone-400 md:min-h-[44px]"
                   :class="[
-                    !sl.member ? 'border-2 border-dashed border-rose-200 bg-rose-50/30' : onLeave(sl.member, svc.date) ? 'bg-rose-50 ring-1 ring-rose-200' : 'bg-stone-50/80 ring-1 ring-stone-100',
-                    !svc.is_past && session.isLeader ? 'cursor-pointer hover:bg-white hover:shadow-sm hover:ring-rose-200' : '',
+                    !sl.member || onLeave(sl.member, svc.date) ? 'bg-rose-50/70' : '',
+                    !svc.is_past && session.isLeader ? (!sl.member || onLeave(sl.member, svc.date) ? 'cursor-pointer hover:bg-rose-100/70' : 'cursor-pointer hover:bg-stone-50') : '',
                   ]"
                   :role="!svc.is_past && session.isLeader ? 'button' : undefined"
                   :tabindex="!svc.is_past && session.isLeader ? 0 : undefined"
                   @click="openAssign(svc, sl)"
                   @keydown.enter="openAssign(svc, sl)"
                 >
-                  <template v-if="sl.member">
-                    <MusicAvatar :id="sl.member" :name="sl.member_name" :size="34" />
-                    <span class="min-w-0 flex-1">
-                      <span class="block text-[11px] font-bold uppercase tracking-wide text-stone-500">{{ sl.label }}</span>
-                      <span class="flex items-center gap-1.5">
-                        <span class="truncate text-sm font-semibold text-stone-900">{{ sl.member_name }}</span>
-                        <span v-if="memberInfo[sl.member]?.needs_rest && !svc.is_past" class="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" title="Needs rest" />
-                      </span>
-                      <span v-if="onLeave(sl.member, svc.date)" class="block text-xs font-semibold text-rose-700">Marked away — reassign</span>
-                      <span v-else-if="sl.auto_filled_from_name" class="block truncate text-xs text-violet-700">Filling in for {{ sl.auto_filled_from_name }}</span>
+                  <MusicAvatar v-if="sl.member" :id="sl.member" :name="sl.member_name" :size="28" />
+                  <span v-else class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-rose-300 text-sm leading-none text-rose-500" aria-hidden="true">+</span>
+                  <span class="min-w-0 flex-1 xl:flex xl:items-center xl:gap-2">
+                    <span class="block xl:truncate text-[11px] font-bold uppercase leading-[14px] tracking-wide text-stone-500 xl:w-32 xl:shrink-0" :title="sl.label">{{ sl.label }}</span>
+                    <span class="block min-w-0 xl:flex-1">
+                      <template v-if="sl.member">
+                        <span class="flex items-center gap-1.5">
+                          <span class="truncate text-sm font-semibold leading-5 text-stone-900">{{ sl.member_name }}</span>
+                          <span v-if="memberInfo[sl.member]?.needs_rest && !svc.is_past" class="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" title="Needs rest" />
+                          <span
+                            v-if="!svc.is_past && slotLoad[svc.date]?.[sl.member] > 1"
+                            class="shrink-0 rounded-full bg-stone-100 px-1.5 text-[10px] font-bold leading-4 text-stone-600"
+                            :title="`${sl.member_name} has ${slotLoad[svc.date][sl.member]} slots this Sunday, morning and evening together`"
+                          >{{ slotLoad[svc.date][sl.member] }} slots</span>
+                        </span>
+                        <span v-if="onLeave(sl.member, svc.date)" class="block text-xs font-semibold text-rose-700">Marked away — reassign</span>
+                        <span v-else-if="sl.auto_filled_from_name" class="block truncate text-xs text-violet-700">Filling in for {{ sl.auto_filled_from_name }}</span>
+                      </template>
+                      <span v-else class="block truncate text-sm font-semibold leading-5 text-rose-700">{{ sl.decline ? `Open — ${sl.decline.member_name} declined` : "Open" }}</span>
                     </span>
+                  </span>
+                  <template v-if="sl.member">
                     <template v-if="svc.is_past && session.isLeader">
                       <span class="flex shrink-0 gap-0.5 rounded-xl bg-white p-0.5 ring-1 ring-stone-200" @click.stop>
                         <button
@@ -363,14 +470,7 @@ function attendanceSummary(day) {
                     </template>
                     <SlotStatus v-else :status="sl.status" size="xs" />
                   </template>
-                  <template v-else>
-                    <span class="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border-2 border-dashed border-rose-300 text-rose-400">+</span>
-                    <span class="min-w-0 flex-1">
-                      <span class="block text-[11px] font-bold uppercase tracking-wide text-stone-500">{{ sl.label }}</span>
-                      <span class="block text-sm font-semibold text-rose-700">{{ sl.decline ? `Open — ${sl.decline.member_name} declined` : "Open" }}</span>
-                    </span>
-                    <span v-if="!svc.is_past && session.isLeader" class="text-xs font-bold text-rose-700">Assign</span>
-                  </template>
+                  <span v-else-if="!svc.is_past && session.isLeader" class="shrink-0 text-xs font-bold text-rose-700">Assign</span>
                 </div>
               </li>
             </ul>

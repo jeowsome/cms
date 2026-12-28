@@ -2,7 +2,8 @@
 /**
  * Top of every music team page: title, the sections this user may open, the
  * notification bell, and an avatar menu for their own profile, skills and
- * availability. Page-specific actions go in the default slot.
+ * availability. Page-specific actions go in the default slot. With a `strip`
+ * slot, only the tabs and the strip stay pinned while the page scrolls.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -40,6 +41,7 @@ const tabs = computed(() => {
     t.push({ label: "Team & KPIs", to: "/music/team" });
     t.push({ label: "Rotation", to: "/music/rotation" });
   }
+  if (!session.isLeader && session.churchMember) t.push({ label: "Availability", to: "/music/availability" });
   t.push({ label: "Songs", to: "/music/songs" });
   if (session.isLeader) {
     t.push({ label: "Sign-ups", to: "/music/registrations" });
@@ -51,7 +53,7 @@ const tabs = computed(() => {
 const menu = computed(() => {
   const m = [{ label: "My profile", to: "/music/profile", hint: "Name, photo, password" }];
   if (session.churchMember) {
-    m.push({ label: "Skills & availability", to: "/music/availability", hint: "Roles you play, dates away" });
+    if (session.isLeader) m.push({ label: "Skills & availability", to: "/music/availability", hint: "Roles you play, dates away" });
     m.push({ label: "Serving rhythm", to: "/music/rhythm", hint: "Your recent services and rest" });
   }
   return m;
@@ -91,6 +93,16 @@ async function signOut() {
   router.replace("/login");
 }
 
+// The title part's height: how far the header may scroll off when it has a strip.
+const topPart = ref(null);
+const topHeight = ref(0);
+let sizer = null;
+onMounted(() => {
+  sizer = new ResizeObserver(() => { topHeight.value = topPart.value?.offsetHeight || 0; });
+  sizer.observe(topPart.value);
+});
+onBeforeUnmount(() => sizer?.disconnect());
+
 function onDoc(e) {
   if (menuOpen.value && menuRoot.value && !menuRoot.value.contains(e.target)) menuOpen.value = false;
 }
@@ -118,7 +130,11 @@ const roleLabel = computed(() => {
 </script>
 
 <template>
-  <header class="sticky top-0 z-30 border-b border-stone-200/80 bg-white/90 backdrop-blur-md">
+  <header
+    class="sticky top-0 z-30 border-b border-stone-200/80 bg-white/90 backdrop-blur-md"
+    :style="$slots.strip ? { top: `-${topHeight}px` } : undefined"
+  >
+    <div ref="topPart">
     <div class="flex items-center gap-3 px-4 pt-3 md:px-6">
       <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-600 to-rose-900 text-white shadow-sm shadow-rose-900/20">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5">
@@ -198,6 +214,7 @@ const roleLabel = computed(() => {
     </div>
 
     <div v-if="$slots.default" class="flex items-center gap-2 overflow-x-auto px-4 pt-2 scrollbar-hide md:hidden"><slot /></div>
+    </div>
 
     <nav class="mt-2 flex items-center gap-1 overflow-x-auto px-3 scrollbar-hide md:px-5" aria-label="Music team sections">
       <RouterLink
@@ -216,6 +233,7 @@ const roleLabel = computed(() => {
         <span v-if="isActive(t.to)" class="absolute inset-x-2 bottom-0 h-[3px] rounded-full bg-rose-700" />
       </RouterLink>
     </nav>
+    <div v-if="$slots.strip" class="border-t border-stone-100"><slot name="strip" /></div>
   </header>
 
   <QuickAvailability

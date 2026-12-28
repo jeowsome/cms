@@ -10,7 +10,9 @@ const router = useRouter();
 const session = useSessionStore();
 // Music pages' "new update" counts (the music header keeps them fresh).
 const badges = useMusicBadges();
-const badgeOf = (to) => (to.startsWith("/music/") && session.hasMusicAccess ? badges.count(to) : 0);
+const musicUpdates = computed(() => (session.hasMusicAccess ? Object.values(badges.counts).reduce((n, c) => n + (c || 0), 0) : 0));
+// On the music pages the tabs show their own counts.
+const badgeOf = (item) => (item.basePath === "/music" && !isLinkActive(item) ? musicUpdates.value : 0);
 watch(() => session.hasMusicAccess, (ok) => { if (ok) badges.refresh(); }, { immediate: true });
 const collapsed = ref(false);
 
@@ -72,32 +74,8 @@ const navItems = computed(() => {
   // Music Team area — only for users with at least one music role (or admin).
   if (!session.hasMusicAccess) return items;
 
-  // Members (and worship leaders, who manage the lineups they lead from My
-  // Schedule): their own schedule, availability and the songs.
-  if (!session.isLeader) {
-    items.push({
-      label: "Music Team", icon: "music", basePath: "/music",
-      children: [
-        { label: "My Schedule", to: "/music/me" },
-        { label: "Availability", to: "/music/availability" },
-        { label: "Serving Rhythm", to: "/music/rhythm" },
-        { label: "Song Library", to: "/music/songs" },
-        { label: "My Profile", to: "/music/profile" },
-      ],
-    });
-    return items;
-  }
-
-  // Music Team Leader / Admin: the whole team, plus their own schedule when
-  // they are on the rotation.
-  const musicChildren = [{ label: "Lineups", to: "/music/lineup" }];
-  if (session.churchMember) musicChildren.push({ label: "My Schedule", to: "/music/me" });
-  musicChildren.push({ label: "Team & KPIs", to: "/music/team" });
-  musicChildren.push({ label: "Rotation", to: "/music/rotation" });
-  musicChildren.push({ label: "Song Library", to: "/music/songs" });
-  musicChildren.push({ label: "Sign-ups", to: "/music/registrations" });
-  musicChildren.push({ label: "Announce", to: "/music/notify" });
-  items.push({ label: "Music Team", icon: "music", basePath: "/music", children: musicChildren });
+  // One link: the tabs on top of every music page open the rest.
+  items.push({ label: "Music Team", to: session.isLeader ? "/music/lineup" : "/music/me", icon: "music", basePath: "/music" });
 
   return items;
 });
@@ -122,6 +100,9 @@ function isActive(path, exclude) {
     if (route.path === ex || route.path.startsWith(ex + "/")) return false;
   }
   return route.path === path || route.path.startsWith(path + "/");
+}
+function isLinkActive(item) {
+  return isActive(item.basePath || item.to);
 }
 function isGroupActive(item) {
   if (item.basePath && route.path.startsWith(item.basePath)) return true;
@@ -154,9 +135,10 @@ function toggle(label) {
         <RouterLink
           v-if="!item.children"
           :to="item.to"
-          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors"
+          :title="collapsed ? item.label : undefined"
+          class="relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors"
           :class="
-            isActive(item.to)
+            isLinkActive(item)
               ? 'bg-brand-50 text-brand-700'
               : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
           "
@@ -176,6 +158,11 @@ function toggle(label) {
               v-else-if="item.icon === 'layers'"
               stroke-linecap="round" stroke-linejoin="round"
               d="M6.429 9.75 2.25 12l4.179 2.25m0-4.5 5.571 3 5.571-3m-11.142 0L2.25 7.5 12 2.25l9.75 5.25-4.179 2.25m0 0L21.75 12l-4.179 2.25m0 0 4.179 2.25L12 21.75 2.25 16.5l4.179-2.25m11.142 0-5.571 3-5.571-3"
+            />
+            <path
+              v-else-if="item.icon === 'music'"
+              stroke-linecap="round" stroke-linejoin="round"
+              d="M9 9l10.5-3m0 6.553v3.75a2.25 2.25 0 0 1-1.632 2.163l-1.32.377a1.803 1.803 0 1 1-.99-3.467l2.31-.66a2.25 2.25 0 0 0 1.632-2.163zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 0 1-1.632 2.163l-1.32.377a1.803 1.803 0 0 1-.99-3.467l2.31-.66A2.25 2.25 0 0 0 9 15.553z"
             />
             <path
               v-else-if="item.icon === 'users'"
@@ -204,6 +191,12 @@ function toggle(label) {
             />
           </svg>
           <span v-if="!collapsed" class="truncate">{{ item.label }}</span>
+          <span
+            v-if="badgeOf(item)"
+            class="inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-[18px] text-white"
+            :class="collapsed ? 'absolute right-0.5 top-0.5' : 'ml-auto'"
+            :aria-label="`${badgeOf(item)} new`"
+          >{{ badgeOf(item) > 9 ? "9+" : badgeOf(item) }}</span>
         </RouterLink>
 
         <!-- Group with children -->
@@ -223,11 +216,6 @@ function toggle(label) {
                 v-if="item.icon === 'clipboard'"
                 stroke-linecap="round" stroke-linejoin="round"
                 d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25ZM6.75 12h.008v.008H6.75V12Zm0 3h.008v.008H6.75V15Zm0 3h.008v.008H6.75V18Z"
-              />
-              <path
-                v-else-if="item.icon === 'music'"
-                stroke-linecap="round" stroke-linejoin="round"
-                d="M9 9l10.5-3m0 6.553v3.75a2.25 2.25 0 0 1-1.632 2.163l-1.32.377a1.803 1.803 0 1 1-.99-3.467l2.31-.66a2.25 2.25 0 0 0 1.632-2.163zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 0 1-1.632 2.163l-1.32.377a1.803 1.803 0 0 1-.99-3.467l2.31-.66A2.25 2.25 0 0 0 9 15.553z"
               />
               <path
                 v-else-if="item.icon === 'gift'"
@@ -274,7 +262,6 @@ function toggle(label) {
               <span class="w-1 h-1 rounded-full shrink-0"
                     :class="isActive(child.to, child.exclude) ? 'bg-brand-500' : 'bg-gray-300'" />
               <span class="truncate">{{ child.label }}</span>
-              <span v-if="badgeOf(child.to) && !isActive(child.to, child.exclude)" class="ml-auto inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-[18px] text-white">{{ badgeOf(child.to) > 9 ? "9+" : badgeOf(child.to) }}</span>
             </RouterLink>
           </div>
         </div>
