@@ -804,6 +804,9 @@ def accept_registration(name, make_worship_leader=0, merge_placeholder=None, cre
 	# Mark registration accepted + link
 	doc.status = "Accepted"
 	doc.linked_music_member = church_member
+	# The Sign-ups page compares against this one; it's empty when the record was
+	# chosen or created on approval.
+	doc.matched_church_member = church_member
 	doc.reviewed_on = now_datetime()
 	doc.reviewed_by = frappe.session.user
 	doc.save(ignore_permissions=True)
