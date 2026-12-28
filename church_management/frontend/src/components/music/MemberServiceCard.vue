@@ -1,10 +1,12 @@
 <script setup>
 /** One service the member is on: role + status, actions, practice, setlist and the full lineup. */
 import { computed, ref } from "vue";
-import { fmtPractice, fmtTime, monthShort, dayNum, weekdayShort, relDays, firstNameOf } from "@/utils/musicFormat";
+import { fmtDate, fmtPractice, fmtTime, monthShort, dayNum, weekdayShort, relDays, firstNameOf } from "@/utils/musicFormat";
 import SlotStatus from "@/components/music/SlotStatus.vue";
 import SetlistPeek from "@/components/music/SetlistPeek.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
+import ShareLineupSheet from "@/components/music/ShareLineupSheet.vue";
+import { lineupText } from "@/utils/lineupText";
 
 const props = defineProps({
   svc: { type: Object, required: true },
@@ -12,6 +14,7 @@ const props = defineProps({
   featured: { type: Boolean, default: false },
 });
 const emit = defineEmits(["accept", "undo", "decline", "swap", "manage", "decline-extra"]);
+const sharing = ref(false);
 const showSongs = ref(true); // songs that are set are one tap away
 
 const filled = computed(() => props.svc.lineup.filter((l) => l.member).length);
@@ -248,7 +251,17 @@ function noteOf(l) {
     <div class="border-t border-stone-100 bg-stone-50/60 px-4 py-3">
       <div class="mb-2.5 flex items-center justify-between">
         <span class="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">Lineup</span>
-        <span class="text-[11px] font-semibold" :class="filled === svc.lineup.length ? 'text-emerald-700' : 'text-stone-500'">{{ filled }}/{{ svc.lineup.length }} filled</span>
+        <span class="flex items-center gap-2.5">
+          <span class="text-[11px] font-semibold" :class="filled === svc.lineup.length ? 'text-emerald-700' : 'text-stone-500'">{{ filled }}/{{ svc.lineup.length }} filled</span>
+          <button
+            class="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-white px-3 text-xs font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50"
+            aria-label="Share this lineup"
+            @click="sharing = true"
+          >
+            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15V3.75m0 0L7.75 8M12 3.75 16.25 8M4.5 13.5v4.75A2.25 2.25 0 0 0 6.75 20.5h10.5a2.25 2.25 0 0 0 2.25-2.25V13.5" /></svg>
+            Share
+          </button>
+        </span>
       </div>
       <button
         v-if="svc.is_past && svc.can_plan"
@@ -287,5 +300,12 @@ function noteOf(l) {
         </span>
       </p>
     </div>
+
+    <ShareLineupSheet
+      v-if="sharing"
+      :text="lineupText(svc, ordered)"
+      :subtitle="`${fmtDate(svc.date)} · ${svc.service}`"
+      @close="sharing = false"
+    />
   </article>
 </template>
