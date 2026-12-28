@@ -16,7 +16,8 @@ const FLAT_KEYS = new Set(["F", "Bb", "Eb", "Ab", "Db", "Gb", "Dm", "Gm", "Cm", 
 export const MAJOR_KEYS = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 export const MINOR_KEYS = ["Am", "Bbm", "Bm", "Cm", "C#m", "Dm", "D#m", "Em", "Fm", "F#m", "Gm", "G#m"];
 
-const CHORD_RE = /^([A-G])([#b♯♭]?)([^/]*)(?:\/([A-G])([#b♯♭]?))?$/;
+// The quality stops at separators, so "C-D-Em" or "C - G" is a run, not one chord.
+const CHORD_RE = /^([A-G])([#b♯♭]?)([^/\s\-–—,|()]*)(?:\/([A-G])([#b♯♭]?))?$/;
 
 export function noteIndex(letter, accidental = "") {
   if (!(letter in LETTER)) return null;
@@ -80,19 +81,43 @@ export function keyPrefersFlats(key) {
   return FLAT_KEYS.has(keyName(k.index, k.minor));
 }
 
+// Separators inside one chord slot: runs like "C-D-Em", "(G)", "G | D", "C, G".
+const RUN_SPLIT = /(\s+|[-–—,|]+|[()])/;
+
+/**
+ * Apply `fn` to every chord in a chord slot. A plain chord ("D/F#") is one
+ * chord; a run ("C-D-Em", "(G)") is split on its separators, and anything
+ * that isn't a chord ("x2", "N.C.") is kept as written.
+ */
+function mapChordSlot(slot, fn) {
+  const single = parseChord(slot);
+  if (single) return fn(single);
+  return (slot || "")
+    .split(RUN_SPLIT)
+    .map((part) => {
+      const c = part && !RUN_SPLIT.test(part) ? parseChord(part) : null;
+      return c ? fn(c) : part;
+    })
+    .join("");
+}
+
 export function transposeChord(chord, semitones, flats) {
-  const c = parseChord(chord);
-  if (!c) return chord;
-  let out = noteName(c.root + semitones, flats) + c.quality;
-  if (c.bass !== null) out += "/" + noteName(c.bass + semitones, flats);
-  return out;
+  return mapChordSlot(chord, (c) => {
+    let out = noteName(c.root + semitones, flats) + c.quality;
+    if (c.bass !== null) out += "/" + noteName(c.bass + semitones, flats);
+    return out;
+  });
 }
 
 /** The note a bass player plays: the slash bass, else the root. */
 export function bassNote(chord, semitones = 0, flats = false) {
-  const c = parseChord(chord);
-  if (!c) return chord;
-  return noteName((c.bass ?? c.root) + semitones, flats);
+  return mapChordSlot(chord, (c) => noteName((c.bass ?? c.root) + semitones, flats));
+}
+
+/** The chords in one slot: "C-D-Em" → ["C", "D", "Em"], "D/F#" → ["D/F#"]. */
+export function slotChords(slot) {
+  if (parseChord(slot)) return [slot.trim()];
+  return (slot || "").split(RUN_SPLIT).map((p) => p.trim()).filter((p) => p && parseChord(p));
 }
 
 const OPEN_SHAPES = ["C", "G", "D", "A", "E", "Am", "Em", "Dm"];
@@ -123,7 +148,8 @@ export function firstChord(chart) {
   const re = /\[([^\]\n]+)\]/g;
   let m;
   while ((m = re.exec(chart || ""))) {
-    const c = parseChord(m[1]);
+    const first = slotChords(m[1])[0];
+    const c = first && parseChord(first);
     if (c) return noteName(c.root, false) + (/^m(?!aj)/.test(c.quality) ? "m" : "");
   }
   return "";
@@ -260,8 +286,7 @@ export function rowsToChart(rows) {
 export function chordsInChart(chart) {
   const seen = [];
   for (const m of (chart || "").matchAll(/\[([^\]\n]+)\]/g)) {
-    const c = m[1].trim();
-    if (parseChord(c) && !seen.includes(c)) seen.push(c);
+    for (const c of slotChords(m[1])) if (!seen.includes(c)) seen.push(c);
   }
   return seen;
 }
