@@ -5,6 +5,7 @@
  */
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
+import { useUnsaved } from "@/utils/unsaved";
 import { useWindowSize } from "@vueuse/core";
 import { call } from "@/composables/useFrappeApi";
 import { useSongsStore } from "@/stores/songs";
@@ -77,6 +78,7 @@ watch(() => route.params.name, loadSong, { immediate: true });
 
 
 const dirty = computed(() => saved.value && JSON.stringify(form.value) !== saved.value);
+useUnsaved(() => dirty.value && !saving.value);
 onBeforeRouteLeave(() => {
   if (dirty.value && !saving.value) return window.confirm("Leave without saving your changes?");
 });

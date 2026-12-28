@@ -7,6 +7,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
+import { useUnsaved } from "@/utils/unsaved";
 import { call } from "@/composables/useFrappeApi";
 import { useSessionStore } from "@/stores/session";
 import { toast, toastError } from "@/composables/useMusicToasts";
@@ -152,6 +153,7 @@ function switchTab(id) {
 // Leaving the page (the setlist's Practice ▸ or a song title, back button,
 // closing the tab) with unsaved songs or practice asks first.
 const anyUnsaved = () => songsDirty.value || dirty.value;
+useUnsaved(anyUnsaved);
 onBeforeRouteLeave(() => !anyUnsaved() || window.confirm("You have unsaved changes in Manage Sunday. Leave without saving?"));
 const onUnload = (e) => {
   if (!anyUnsaved()) return;

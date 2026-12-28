@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
+import { useUnsaved } from "@/utils/unsaved";
 import { useQuery, useQueryCache } from "@pinia/colada";
 import { call } from "@/composables/useFrappeApi";
 import { useSessionStore } from "@/stores/session";
@@ -52,6 +53,7 @@ async function save() {
     saving.value = false;
   }
 }
+useUnsaved(() => dirty.value);
 onBeforeRouteLeave(() => {
   if (dirty.value && !window.confirm("You have unsaved changes. Leave without saving?")) return false;
 });

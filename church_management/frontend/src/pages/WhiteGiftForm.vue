@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
+import { useUnsaved } from "@/utils/unsaved";
 import { useQuery, useQueryCache } from "@pinia/colada";
 import { call } from "@/composables/useFrappeApi";
 import PageHeader from "@/components/PageHeader.vue";
@@ -250,6 +251,7 @@ function onKey(e) {
 }
 onMounted(() => window.addEventListener("keydown", onKey));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
+useUnsaved(() => dirty.value && !readOnly.value);
 onBeforeRouteLeave(() => {
   if (dirty.value && !readOnly.value && !window.confirm("You have unsaved changes. Leave without saving?")) return false;
 });

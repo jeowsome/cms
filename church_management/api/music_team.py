@@ -520,6 +520,15 @@ def submit_registration(payload):
 		frappe.log_error(frappe.get_traceback(), "Music registration receipt email failed")
 
 	_emit("registration_submitted", {"name": doc.name})
+	try:
+		from church_management.api import music_push
+		from church_management.api.music_schedule import _music_leader_users
+
+		music_push.notify(_music_leader_users(), "New music team sign-up",
+		                  f"{doc.first_name} {doc.last_name} signed up. Review it under Sign-ups.",
+		                  "/music/registrations", tag="signups")
+	except Exception:
+		frappe.log_error(frappe.get_traceback(), "Music sign-up push failed")
 	return {"ok": True, "name": doc.name}
 
 

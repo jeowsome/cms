@@ -6,6 +6,7 @@ Slots are `Ministry Schedule Assignment` rows (ministry "Music Team") keyed by
 pair. Every write emits `music_team_event` so open screens refresh.
 """
 import calendar
+import hashlib
 import json
 from datetime import date, timedelta
 
@@ -656,7 +657,9 @@ def alert(users, title, detail="", alert_type="general", route="", merge_minutes
 	"""In-app alert (+ realtime toast) to each user. With merge_minutes, an unread
 	alert with the same title from that window is updated instead of repeated,
 	so a run of quick edits (e.g. songs saved one by one) sends one alert."""
+	pushed = set()
 	for u in {u for u in users if u}:
+		pushed.add(u)
 		if merge_minutes:
 			existing = frappe.db.get_value(
 				"Music Team Alert",
@@ -677,6 +680,12 @@ def alert(users, title, detail="", alert_type="general", route="", merge_minutes
 			{"name": doc.name, "title": doc.title, "detail": detail, "alert_type": alert_type, "route": route},
 			user=u, after_commit=True,
 		)
+	if pushed:
+		from church_management.api import music_push
+
+		# A merged alert (e.g. songs saved twice) replaces its earlier phone notification.
+		tag = ("m" + hashlib.md5(title[:140].encode()).hexdigest()[:16]) if merge_minutes else None
+		music_push.notify(pushed, title[:140], detail, route, tag=tag)
 
 
 def alert_members(members, *args, **kwargs):

@@ -1,5 +1,6 @@
 <script setup>
 /** Member workspace: my upcoming slots with accept / swap / decline, songs and lineup. */
+import PushPromo from "@/components/music/PushPromo.vue";
 import { computed, onMounted, reactive, ref } from "vue";
 import { call } from "@/composables/useFrappeApi";
 import { useRealtime } from "@/composables/useRealtime";
@@ -191,6 +192,10 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
           Ask a music team leader to link your login to your music team record. Once linked, your slots, songs and lineup show up here.
         </p>
       </div>
+    </div>
+
+    <div v-if="!loading && member" class="mx-auto max-w-5xl px-4 pt-4 md:px-6 md:pt-6 lg:max-w-7xl empty:hidden">
+      <PushPromo />
     </div>
 
     <!--

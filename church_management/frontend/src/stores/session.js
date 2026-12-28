@@ -133,6 +133,12 @@ export const useSessionStore = defineStore("session", () => {
   }
 
   async function logout() {
+    // Signing out stops this device's music team notifications (the next
+    // person to sign in here shouldn't get them).
+    try {
+      const { turnOffPush } = await import("@/pwa");
+      await turnOffPush();
+    } catch {}
     try {
       await call("church_management.api.music_team.logout");
     } catch {}

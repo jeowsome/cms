@@ -14,6 +14,8 @@ const buildId = Date.now().toString(36);
 export default defineConfig({
   base: "/assets/church_management/dist/",
   plugins: [vue()],
+  // The app compares this with /church_management/version.json to spot a new deploy.
+  define: { __BUILD_ID__: JSON.stringify(buildId) },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),

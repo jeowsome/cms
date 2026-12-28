@@ -21,6 +21,9 @@ app_license = "MIT"
 # Prevent browsers from heuristically caching the SPA shell page
 after_request = ["church_management.web.set_no_store_headers"]
 
+# JBC Music Team app (PWA): service worker, manifest, offline page, build id
+page_renderer = ["church_management.pwa.PWARenderer"]
+
 # include custom scss in every website theme (without file extension ".scss")
 # website_theme_scss = "church_management/public/scss/website"
 

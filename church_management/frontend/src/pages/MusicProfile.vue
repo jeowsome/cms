@@ -1,11 +1,13 @@
 <script setup>
 import MusicHeader from "@/components/MusicHeader.vue";
-import { ref, computed, onMounted } from "vue";
-import { useRouter } from "vue-router";
+import AppNotificationsCard from "@/components/music/AppNotificationsCard.vue";
+import { ref, computed, onMounted, nextTick } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { call, upload } from "@/composables/useFrappeApi";
 import { useSessionStore } from "@/stores/session";
 
 const router = useRouter();
+const route = useRoute();
 const session = useSessionStore();
 
 const profile = ref(null);
@@ -128,7 +130,23 @@ async function delUnavail(name) {
 
 async function logout() { await session.logout(); router.replace("/login"); }
 
-onMounted(load);
+// "Set up" on My schedule links to #app-notifications: scroll the card into
+// view inside the app's scroll area, below the sticky header.
+async function scrollToHash() {
+  if (route.hash !== "#app-notifications") return;
+  await nextTick();
+  const el = document.getElementById("app-notifications");
+  const box = document.getElementById("main-scroll-area");
+  if (!el || !box) return el?.scrollIntoView();
+  const header = box.querySelector("header.sticky");
+  const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+  box.scrollTo({ top: top - (header ? header.offsetHeight : 0) - 16, behavior: "smooth" });
+}
+
+onMounted(async () => {
+  await load();
+  scrollToHash();
+});
 </script>
 
 <template>
@@ -231,6 +249,7 @@ onMounted(load);
 
         <!-- Unavailability + Schedule -->
         <div class="space-y-4">
+          <AppNotificationsCard />
           <div class="bg-white rounded-2xl shadow-xl ring-1 ring-ink-100 overflow-hidden">
             <div class="px-6 py-4 border-b border-ink-100">
               <div class="text-[10px] font-black uppercase tracking-widest text-rose-700">Unavailability</div>

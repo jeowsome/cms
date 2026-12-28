@@ -4,9 +4,14 @@ import AppSidebar from "@/components/AppSidebar.vue";
 import BottomNav from "@/components/BottomNav.vue";
 import ViewAsBanner from "@/components/ViewAsBanner.vue";
 import { useWindowSize } from "@vueuse/core";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useSessionStore } from "@/stores/session";
+import { useMusicBadges } from "@/stores/musicBadges";
 import { useRealtime } from "@/composables/useRealtime";
+import { hasUnsaved } from "@/utils/unsaved";
+import {
+  BUILD_ID, enablePwa, initPwa, newerBuildOut, setIconBadge, syncPush, updateServiceWorker,
+} from "@/pwa";
 
 const { width } = useWindowSize();
 const isMobile = computed(() => width.value < 768);
@@ -49,28 +54,72 @@ const showChrome = computed(() => {
 
 onMounted(() => { if (!session.ready) session.refresh(); });
 
-// Self-healing staleness check: a tab restored from browser session-restore
-// (or any cached shell) keeps running an old bundle forever. Entry filenames
-// are salted per build, so if our own module URL now 404s a newer deploy has
-// replaced it — reload once to pick up the fresh HTML and bundle.
-async function checkBuild() {
+// JBC Music Team app (PWA): installable from the music pages, phone
+// notifications, and the number on the app icon.
+const badges = useMusicBadges();
+const pwaRoute = (path) => path.startsWith("/music") || path === "/login";
+router.afterEach((to) => { if (pwaRoute(to.path)) enablePwa(); });
+initPwa({ router, onPush: () => badges.refresh() });
+watch(() => [session.ready, session.user, session.hasMusicAccess], ([ready, user, music]) => {
+  if (ready && music) syncPush(user);
+}, { immediate: true });
+watch(() => badges.unread, (n) => { if (session.hasMusicAccess) setIconBadge(n); });
+
+// Updates. A tab left open, or the installed app resumed from the background,
+// keeps running the bundle it loaded. When a newer build is deployed, reload
+// to pick it up: straight away when the app is opened or comes back to the
+// screen, but while someone is using it (the 15-minute check) or has unsaved
+// changes, show a "new version" bar instead of pulling the page from under them.
+const updateReady = ref(false);
+const justUpdated = ref(sessionStorage.getItem("cm-updated") === "1");
+sessionStorage.removeItem("cm-updated");
+if (justUpdated.value) setTimeout(() => { justUpdated.value = false; }, 5000);
+
+async function entryGone() {
+  // Entry file names are salted per build and old ones are deleted on deploy.
   try {
     const res = await fetch(import.meta.url, { method: "HEAD", cache: "no-store" });
-    if (res.status === 404 && !sessionStorage.getItem("cm_reload_" + import.meta.url)) {
-      sessionStorage.setItem("cm_reload_" + import.meta.url, "1"); // guard against reload loops
-      window.location.reload();
-    }
+    return res.status === 404;
   } catch {
-    /* offline or blocked — try again next trigger */
+    return false; // offline: try again next time
   }
+}
+
+function reloadForUpdate() {
+  const key = "cm_reload_" + BUILD_ID;
+  if (sessionStorage.getItem(key)) {
+    // Already reloaded once for this and still old: let the person retry.
+    updateReady.value = true;
+    return;
+  }
+  sessionStorage.setItem(key, "1");
+  sessionStorage.setItem("cm-updated", "1");
+  window.location.reload();
+}
+
+async function checkBuild(quiet = true) {
+  if (updateReady.value) return;
+  if (!(await newerBuildOut()) && !(await entryGone())) return;
+  updateServiceWorker();
+  if (!quiet || hasUnsaved()) updateReady.value = true;
+  else reloadForUpdate();
+}
+
+function applyUpdate() {
+  if (hasUnsaved() && !window.confirm("You have unsaved changes. Reload and lose them?")) return;
+  sessionStorage.setItem("cm-updated", "1");
+  window.location.reload();
 }
 
 onMounted(() => {
   checkBuild();
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") checkBuild();
+    if (document.visibilityState === "visible") {
+      checkBuild();
+      updateServiceWorker();
+    }
   });
-  setInterval(checkBuild, 15 * 60 * 1000);
+  setInterval(() => checkBuild(document.visibilityState !== "visible"), 15 * 60 * 1000);
 });
 </script>
 
@@ -91,6 +140,25 @@ onMounted(() => {
     <BottomNav v-if="isMobile" />
   </div>
   </div>
+
+  <!-- A newer version of the app is out -->
+  <Teleport to="body">
+    <div v-if="updateReady" role="status"
+      class="fixed left-1/2 -translate-x-1/2 bottom-20 md:bottom-6 z-[90] w-[calc(100vw-2rem)] max-w-md rounded-2xl bg-emerald-900 text-white shadow-2xl px-4 py-3 flex items-center gap-3 anim-pop">
+      <svg class="w-5 h-5 text-yellow-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
+      </svg>
+      <p class="flex-1 text-sm leading-snug">A new version of the app is ready.</p>
+      <button class="shrink-0 rounded-full bg-yellow-300 text-emerald-950 px-3.5 py-1.5 text-sm font-bold hover:bg-yellow-200" @click="applyUpdate">Reload</button>
+      <button class="shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-emerald-200 hover:text-white" aria-label="Later" @click="updateReady = false">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+      </button>
+    </div>
+    <div v-else-if="justUpdated" role="status"
+      class="fixed left-1/2 -translate-x-1/2 bottom-20 md:bottom-6 z-[90] rounded-full bg-emerald-900 text-white shadow-xl px-4 py-2 text-sm font-semibold anim-pop">
+      Updated to the latest version
+    </div>
+  </Teleport>
 
   <!-- Mission approval notifications (donation admins) -->
   <Teleport to="body">
