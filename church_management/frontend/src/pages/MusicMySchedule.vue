@@ -177,6 +177,12 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
   <div class="min-h-full bg-[#F7F5F0]">
     <MusicHeader title="My schedule" :subtitle="member ? `${services.length} upcoming slot${services.length === 1 ? '' : 's'}` : ''" />
 
+    <!-- Before the loading / not linked / schedule chain: a block between a
+         v-if and its v-else would break the pairing. -->
+    <div v-if="!loading && member" class="mx-auto max-w-5xl px-4 pt-4 md:px-6 md:pt-6 lg:max-w-7xl empty:hidden">
+      <PushPromo />
+    </div>
+
     <!-- Loading -->
     <div v-if="loading" class="mx-auto max-w-5xl space-y-4 p-4 md:p-6 lg:max-w-7xl">
       <Skeleton class="h-40 rounded-3xl" />
@@ -192,10 +198,6 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
           Ask a music team leader to link your login to your music team record. Once linked, your slots, songs and lineup show up here.
         </p>
       </div>
-    </div>
-
-    <div v-if="!loading && member" class="mx-auto max-w-5xl px-4 pt-4 md:px-6 md:pt-6 lg:max-w-7xl empty:hidden">
-      <PushPromo />
     </div>
 
     <!--
