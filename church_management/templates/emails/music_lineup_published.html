@@ -1,0 +1,58 @@
+<div style="font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background:#f0eee9; padding:32px 16px; color:#1f2937;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,0.08);">
+    <tr>
+      <td style="background:linear-gradient(135deg,#e11d48 0%,#9f1239 100%);color:#ffffff;padding:32px 32px 28px;">
+        <div style="font-size:10px;font-weight:900;letter-spacing:0.25em;text-transform:uppercase;color:#fecdd3;margin-bottom:8px;">
+          Jezreel Baptist Church · Music Team
+        </div>
+        <h1 style="margin:0;font-size:26px;line-height:1.2;font-weight:700;letter-spacing:-0.01em;">Hi {{ greeting }}!</h1>
+        <p style="margin:8px 0 0;font-size:14px;color:#fecdd3;">The lineup for {{ month }} {{ year }} has been published. Kindly check it.</p>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:28px 32px 8px;">
+        <div style="font-size:10px;font-weight:900;letter-spacing:0.2em;text-transform:uppercase;color:#6b7280;margin-bottom:10px;">Your assignments this month</div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e5e7eb;border-radius:12px;border-collapse:separate;overflow:hidden;">
+          {% for a in assignments %}
+          <tr>
+            <td style="padding:10px 14px;font-size:14px;color:#111827;font-weight:600;white-space:nowrap;vertical-align:top;{% if not loop.last %}border-bottom:1px solid #f3f4f6;{% endif %}">{{ a.date }}<span style="display:block;font-size:12px;font-weight:400;color:#6b7280;">{{ a.service }}</span></td>
+            <td style="padding:10px 14px;font-size:14px;color:#374151;vertical-align:top;{% if not loop.last %}border-bottom:1px solid #f3f4f6;{% endif %}">{{ a.roles }}</td>
+          </tr>
+          {% endfor %}
+        </table>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:20px 32px 8px;text-align:center;">
+        <a href="{{ schedule_url }}" style="display:inline-block;background:#e11d48;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 24px;border-radius:12px;">
+          Open my schedule
+        </a>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:16px 32px 8px;">
+        <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:14px 18px;font-size:13px;color:#374151;line-height:1.6;">
+          <strong style="font-weight:700;">Help us finalize the lineup:</strong>
+          on the website, <strong>accept</strong> each slot you can take, or <strong>decline</strong> or <strong>swap</strong> the ones you can't.
+          If there are dates you can't serve at all, <a href="{{ availability_url }}" style="color:#be123c;font-weight:600;">declare your unavailability</a> too.
+        </div>
+      </td>
+    </tr>
+    {% if lead_dates %}
+    <tr>
+      <td style="padding:8px 32px 8px;">
+        <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:14px 18px;font-size:13px;color:#78350f;line-height:1.6;">
+          <strong style="font-weight:700;">You're the worship leader on {{ lead_dates }}.</strong>
+          Use <strong>Manage Sunday</strong> on your schedule to set the songs and the practice time and to manage the lineup.
+          Remember that you can manually override the assignments, and on the day you can mark your members absent or late.
+        </div>
+      </td>
+    </tr>
+    {% endif %}
+    <tr>
+      <td style="padding:20px 32px 28px;font-size:11px;color:#9ca3af;text-align:center;">
+        Sent automatically by the JBC Music Team system.
+      </td>
+    </tr>
+  </table>
+</div>

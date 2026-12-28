@@ -923,6 +923,10 @@ def get_day(sunday_date):
 	perms.require_lead_or_leader(d)
 	ctx = Ctx(d, d)
 	services, _dec = _build_services(ctx, [d])
+	leader = perms.is_music_leader()
+	for s in services:
+		# A worship leader manages the lineup and attendance of the service they lead.
+		s["can_edit"] = leader or perms.leads_service(d, s["service"])
 	members = {}
 	for m in ctx.members:
 		hist = ctx.history(m["name"], (d, "Morning"))
@@ -991,7 +995,7 @@ def _drop_extras(doc, d, svc):
 @frappe.whitelist()
 def slot_candidates(sunday_date, service_time, music_role, slot_no=1):
 	"""Ranked members for one slot (Assign sheet)."""
-	perms.require_lead_or_leader(sunday_date)
+	perms.require_lead_or_leader(sunday_date, service_time)
 	d = getdate(sunday_date)
 	occ = (d, _svc(service_time))
 	ctx = Ctx(d, d)
@@ -1009,14 +1013,13 @@ def slot_candidates(sunday_date, service_time, music_role, slot_no=1):
 
 @frappe.whitelist()
 def assign_slot(sunday_date, service_time, music_role, member=None, slot_no=1):
-	"""Set or clear one slot. Music Team Leader / Admin on any date; whoever leads
-	worship that Sunday (morning or evening) on both services that day, except
-	the Worship Lead slots themselves."""
+	"""Set or clear one slot. Music Team Leader / Admin on any date; the worship
+	leader of that service on its lineup, except the Worship Lead slot itself."""
 	d = getdate(sunday_date)
 	svc = _svc(service_time)
 	n = cint(slot_no) or 1
 	if not perms.is_music_leader():
-		perms.require_lead_or_leader(d)
+		perms.require_lead_or_leader(d, svc)
 		if music_role == perms.LEAD_ROLE:
 			frappe.throw("Only a Music Team Leader can change who leads worship.", frappe.PermissionError)
 	doc = _ensure_schedule(MONTHS[d.month - 1], d.year)
@@ -1158,11 +1161,87 @@ def publish_month(month, year):
 			counts[r.member] = counts.get(r.member, 0) + 1
 	for m, n in counts.items():
 		alert_members([m], f"{month} rotation is out", f"You have {n} slot{'s' if n != 1 else ''} this month. Accept them in My Schedule.", "rotation", "/music/me")
-		_email_member(m, f"Music team rotation — {month} {year}",
-		              f"<p>The {month} {year} music team rotation is out. You have <b>{n}</b> slot{'s' if n != 1 else ''}.</p>"
-		              f"<p><a href=\"{frappe.utils.get_url()}/church_management#/music/me\">Open My Schedule</a> to accept or decline.</p>")
+	# Emails go out from a background worker and are sent straight away, so they
+	# don't wait on the scheduler's email queue.
+	frappe.enqueue(send_lineup_emails, queue="short", month=month, year=year, enqueue_after_commit=True)
 	_emit("schedule_published", {"month": month, "year": year})
 	return {"ok": True, "notified": len(counts)}
+
+
+def lineup_emails(month, year):
+	"""One email per person with an email address on a month's lineup:
+	{email: template args}. Their slots are grouped per service (main role first,
+	then extra duties), plus the dates they lead worship."""
+	year = int(year)
+	name = frappe.db.get_value("Ministry Schedule", {"month": month, "year": year})
+	if not name:
+		return {}
+	rows = frappe.get_all(
+		"Ministry Schedule Assignment",
+		filters={"parent": name, "parenttype": "Ministry Schedule", "music_role": ["is", "set"], "member": ["is", "set"]},
+		fields=["member", "sunday_date", "service_time", "music_role", "slot_no"],
+	)
+	base = frappe.utils.get_url() + "/church_management#"
+	by_member = {}
+	for r in rows:
+		by_member.setdefault(r.member, []).append(r)
+	out = {}
+	for member, mine in by_member.items():
+		cm = frappe.db.get_value("Church Member", member, ["email_address", "nickname"], as_dict=True) or {}
+		email = (cm.get("email_address") or "").strip().lower()
+		if not email:
+			continue
+		groups = {}
+		for r in mine:
+			groups.setdefault((getdate(r.sunday_date), _svc(r.service_time)), []).append(r.music_role)
+		assignments = []
+		for (d, svc) in sorted(groups, key=lambda k: (k[0], SERVICES.index(k[1]))):
+			roles = sorted(dict.fromkeys(groups[(d, svc)]), key=lambda x: (is_extra(x), x))
+			assignments.append({"date": d.strftime("%a, %b %-d"), "service": svc, "roles": " + ".join(roles)})
+		leads = sorted({getdate(r.sunday_date) for r in mine if r.music_role == perms.LEAD_ROLE})
+		out[email] = {
+			"member": member,
+			"greeting": (cm.get("nickname") or "").strip() or email,
+			"month": month,
+			"year": year,
+			"assignments": assignments,
+			"lead_dates": ", ".join(d.strftime("%b %-d") for d in leads),
+			"schedule_url": base + "/music/me",
+			"availability_url": base + "/music/availability",
+		}
+	return out
+
+
+def send_lineup_emails(month, year, only=None):
+	"""Email each person on the lineup their slots for the month (sent now, not
+	queued). `only` limits it to some email addresses. Returns what was sent."""
+	sent, failed = [], []
+	for email, args in lineup_emails(month, year).items():
+		if only and email not in only:
+			continue
+		try:
+			frappe.sendmail(
+				recipients=[email],
+				subject=f"Music team lineup for {month} {args['year']} is published",
+				template="music_lineup_published",
+				args=args,
+				now=True,
+			)
+			sent.append(email)
+		except Exception:
+			failed.append(email)
+			frappe.log_error(frappe.get_traceback(), f"Music lineup email failed: {email}")
+	return {"sent": sent, "failed": failed}
+
+
+@frappe.whitelist()
+def resend_lineup_emails(month, year):
+	"""Music Team Leader: email the published lineup to everyone on it again."""
+	perms.require_music_leader()
+	if frappe.db.get_value("Ministry Schedule", {"month": month, "year": int(year)}, "status") != "Published":
+		frappe.throw("Publish the lineup first.")
+	frappe.enqueue(send_lineup_emails, queue="short", month=month, year=year)
+	return {"ok": True, "people": len(lineup_emails(month, year))}
 
 
 @frappe.whitelist()
@@ -1194,7 +1273,8 @@ def _email_member(member, subject, html):
 	if not email:
 		return
 	try:
-		frappe.sendmail(recipients=[email], subject=subject, message=html, delayed=True)
+		# Sent now: the site's scheduler (which flushes queued mail) may be off.
+		frappe.sendmail(recipients=[email], subject=subject, message=html, now=True)
 	except Exception:
 		frappe.log_error(frappe.get_traceback(), "Music team email failed")
 
@@ -1312,6 +1392,42 @@ def _group_by_service(rows):
 	return list(groups.values())
 
 
+def _lineup_flags(dates):
+	"""Swaps and declines on these Sundays, keyed by (date, service, role, member)."""
+	out = {"swapped": {}, "pending": {}, "declined": {}}
+	if not dates:
+		return out
+	for w in frappe.get_all(
+		"Music Swap Request", filters={"sunday_date": ["in", dates], "status": ["in", ["applied", "pending"]]},
+		fields=["sunday_date", "service_time", "music_role", "from_member", "from_member_name", "to_member", "to_member_name", "status"],
+		order_by="creation",
+	):
+		svc = _svc(w.service_time)
+		if w.status == "applied":
+			out["swapped"][(str(w.sunday_date), svc, w.music_role, w.to_member)] = w.from_member_name or _full_name(w.from_member)
+		else:
+			out["pending"][(str(w.sunday_date), svc, w.music_role, w.from_member)] = w.to_member_name or _full_name(w.to_member)
+	for dcl in frappe.get_all(
+		"Schedule Decline", filters={"sunday_date": ["in", dates], "status": "open"},
+		fields=["sunday_date", "service_time", "music_role", "member", "member_name"], order_by="declined_at",
+	):
+		out["declined"][(str(dcl.sunday_date), _svc(dcl.service_time), dcl.music_role)] = dcl.member_name or _full_name(dcl.member)
+	return out
+
+
+def _member_photos(members):
+	"""{member: profile photo URL} through the login linked by email."""
+	if not members:
+		return {}
+	emails = dict(frappe.get_all("Church Member", filters={"name": ["in", list(members)], "email_address": ["is", "set"]},
+	                             fields=["name", "email_address"], as_list=True))
+	if not emails:
+		return {}
+	imgs = dict(frappe.get_all("User", filters={"name": ["in", list(emails.values())], "user_image": ["is", "set"]},
+	                           fields=["name", "user_image"], as_list=True))
+	return {m: imgs[e] for m, e in emails.items() if imgs.get(e)}
+
+
 @frappe.whitelist()
 def get_my_dashboard(member=None):
 	"""Everything for My Schedule: stats, upcoming services with lineup and setlist."""
@@ -1359,7 +1475,10 @@ def get_my_dashboard(member=None):
 	))
 	settings = ctx.settings
 	# Dates where this member leads either service: they can change that day's songs.
-	lead_dates = {str(r.sunday_date) for r in ctx.rows if r.member == member and r.music_role == perms.LEAD_ROLE}
+	# The services this member leads (Manage Sunday shows on those cards only).
+	lead_services = {(str(r.sunday_date), _svc(r.service_time)) for r in ctx.rows if r.member == member and r.music_role == perms.LEAD_ROLE}
+	flags = _lineup_flags(dates)
+	photos = _member_photos({x.member for r in mine + led_recent for x in ctx.slots.get((r.sunday_date, r.service_time), {}).values() if x.member})
 
 	def card(r):
 		occ = (r.sunday_date, r.service_time)
@@ -1379,6 +1498,13 @@ def get_my_dashboard(member=None):
 				"status": ("accepted" if x.confirmed else "assigned") if x and x.member else "open",
 				"is_me": bool(x and x.member == member),
 				"attendance": lg.outcome if (lg and leading) else None,
+				"image": photos.get(x.member) if x and x.member else None,
+				# What happened to the slot: swapped in, filling in for a decline,
+				# a swap still being asked, or a decline that left it open.
+				"swapped_from": flags["swapped"].get((str(r.sunday_date), r.service_time, role, x.member)) if x and x.member else None,
+				"covering_for": (x.auto_filled_from_name or None) if x and x.member else None,
+				"swap_pending_to": flags["pending"].get((str(r.sunday_date), r.service_time, role, x.member)) if x and x.member else None,
+				"declined_by": None if x and x.member else flags["declined"].get((str(r.sunday_date), r.service_time, role)),
 			})
 		return {
 			"row_name": r.name,
@@ -1400,7 +1526,7 @@ def get_my_dashboard(member=None):
 			"setlist": setlists.get(str(r.sunday_date)),
 			"lineup": lineup,
 			"leading": leading,
-			"can_plan": str(r.sunday_date) in lead_dates,
+			"can_plan": (str(r.sunday_date), _svc(r.service_time)) in lead_services,
 			"is_past": r.sunday_date < today,
 		}
 
@@ -1473,7 +1599,7 @@ def get_team_kpis():
 
 @frappe.whitelist()
 def log_attendance(member, sunday_date, service_time, outcome, notes="", music_role=None):
-	perms.require_lead_or_leader(sunday_date)
+	perms.require_lead_or_leader(sunday_date, service_time)
 	if outcome not in OUTCOMES:
 		frappe.throw("Unknown outcome.")
 	d = getdate(sunday_date)
@@ -1494,7 +1620,7 @@ def log_attendance(member, sunday_date, service_time, outcome, notes="", music_r
 
 @frappe.whitelist()
 def clear_attendance(member, sunday_date, service_time):
-	perms.require_lead_or_leader(sunday_date)
+	perms.require_lead_or_leader(sunday_date, service_time)
 	name = frappe.db.get_value("Music Attendance Log", {"member": member, "sunday_date": getdate(sunday_date), "service_time": _svc(service_time)})
 	if name:
 		frappe.delete_doc("Music Attendance Log", name, ignore_permissions=True)

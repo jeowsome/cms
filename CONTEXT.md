@@ -1,14 +1,14 @@
 ## Current Task
-Music team follow-ups after real sign-ups (2026-12-28): data fixes, nickname/username, male-only Worship Lead, January 2027 lineup import, placeholder reconciliation, tab badges; White Gift drafts shown.
+Music team polish (2026-12-28): per-person lineup emails, My schedule laptop layout and card redesign, per-service Manage Sunday, save-then-notify for songs/practice.
 
 ## Key Decisions
-- Church Member `nickname` is the team display name; `gender` (from sign-ups) gates Worship Lead (male only)
-- Approving a sign-up can grant Worship Leader and merge an MT- placeholder, both only by the leader's explicit choice
-- Tab badges = unread Music Team Alerts per page route + new sign-ups since the leader's last visit; opening the page clears them
+- Site scheduler is OFF: app mail sends with `now=True` (lineup emails via a background job), never `delayed=True`
+- A worship leader manages lineup and attendance only for the service they lead; songs/practice are shared per Sunday
+- Songs and practice edits stay local until Save; the leader then picks "Save only" or "Save & notify"
 
 ## Next Steps
-- Restart web + workers (`sudo supervisorctl restart frappe-bench-web: frappe-bench-workers:`): new Python is not live until then
-- Review January-2027 draft (placeholders MT-0001…0009), then Publish; don't use "Fill remaining slots" for January ("–" spots would be filled)
+- Decide whether to enable the scheduler (would also flush an old queued May 2026 email)
+- Optional: a "Resend lineup emails" button for leaders (`resend_lineup_emails` exists server-side)
 - Submit White Gift WG-2026-01 when checked (kept Draft on purpose); make GitHub repo private
 
 ## Server Notes

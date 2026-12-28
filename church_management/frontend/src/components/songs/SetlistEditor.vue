@@ -1,7 +1,9 @@
 <script setup>
 /**
  * Worship Leader's setlist for one service date: songs from the library in
- * order, each with the key for that service. Every change saves at once.
+ * order, each with the key for that service. Changes stay here until the
+ * parent calls save() (exposed), so the team is told once, when the leader
+ * confirms, and not on every edit.
  */
 import { ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -15,7 +17,7 @@ const props = defineProps({
   serviceDate: { type: String, required: true },
   setlist: { type: Object, default: null },
 });
-const emit = defineEmits(["update:setlist"]);
+const emit = defineEmits(["update:setlist", "dirty"]);
 
 const router = useRouter();
 const store = useSongsStore();
@@ -26,15 +28,13 @@ const error = ref("");
 const picking = ref(false);
 const shareOpen = ref(false);
 
-// Saves are optimistic; take the server copy only when no edit is in flight,
-// so a reply (or a realtime refresh) never overwrites text being typed.
-let seq = 0;
-let acked = 0;
-let typing = false;
+// Edits are local until save(); the server copy only replaces them when clean.
+const dirty = ref(false);
 watch(() => props.setlist, (s) => {
-  if (typing || acked !== seq) return;
+  if (dirty.value) return;
   items.value = (s?.items || []).map((it) => ({ ...it }));
 }, { immediate: true });
+watch(dirty, (v) => emit("dirty", v));
 
 // Where each song sits in the service (shown to the team on their schedule).
 const SECTIONS = ["Opening", "Praise", "Worship", "Offering", "Response", "Closing", "Special"];
@@ -46,27 +46,39 @@ function keysFor(it) {
   return parseKey(it.original_key)?.minor ? MINOR_KEYS : MAJOR_KEYS;
 }
 
-async function persist() {
-  const mine = ++seq;
+// Every edit marks the list changed; nothing is sent yet.
+function persist() {
+  dirty.value = true;
+}
+
+// Save to the server; notify=true tells this Sunday's lineup. Returns how many were told.
+async function save(notify) {
   status.value = "Saving…";
   error.value = "";
   try {
     const r = await call(store.API + "save_setlist", {
       service_date: props.serviceDate,
       items: items.value.map(({ song, song_key, section, notes }) => ({ song, song_key, section, notes })),
+      notify: notify ? 1 : 0,
     });
-    if (mine !== seq) return;
-    acked = mine;
+    dirty.value = false;
     emit("update:setlist", r);
     status.value = "Saved";
-    setTimeout(() => { if (mine === seq) status.value = ""; }, 1500);
+    setTimeout(() => { if (status.value === "Saved") status.value = ""; }, 1500);
+    return r?.notified || 0;
   } catch (e) {
-    if (mine !== seq) return;
-    acked = mine;
     status.value = "";
     error.value = e.message || "Could not save the setlist.";
+    throw e;
   }
 }
+
+// Throw away unsaved edits.
+function discard() {
+  dirty.value = false;
+  items.value = (props.setlist?.items || []).map((it) => ({ ...it }));
+}
+defineExpose({ save, discard, dirty });
 
 function add(songs) {
   picking.value = false;
@@ -89,14 +101,8 @@ function remove(i) {
   persist();
 }
 
-let notesTimer = 0;
 function notesChanged() {
-  typing = true;
-  clearTimeout(notesTimer);
-  notesTimer = setTimeout(() => {
-    typing = false;
-    persist();
-  }, 700);
+  dirty.value = true;
 }
 
 async function setShare(enabled) {
@@ -111,6 +117,7 @@ async function setShare(enabled) {
       <div class="flex items-center gap-2">
         <span class="text-[10px] font-black uppercase tracking-widest text-ink-400">Setlist</span>
         <span v-if="status" class="text-[11px] font-medium" :class="status === 'Saved' ? 'text-emerald-700' : 'text-ink-400'">{{ status }}</span>
+        <span v-else-if="dirty" class="text-[11px] font-semibold text-amber-700">Not saved yet</span>
       </div>
       <div class="flex items-center gap-1">
         <button

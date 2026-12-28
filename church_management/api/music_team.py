@@ -4,7 +4,7 @@ All write endpoints emit `music_team_event` over socket.io so other connected
 clients refresh their views in real time.
 """
 import frappe
-from frappe.utils import getdate, now_datetime
+from frappe.utils import cint, getdate, now_datetime
 import json
 from datetime import timedelta
 
@@ -1408,7 +1408,7 @@ def get_worship_plan(month, year):
 
 
 @frappe.whitelist()
-def set_worship_plan(month, year, sunday_date, songs=None, practice_datetime=None, practice_location=None, worship_leader_notes=None):
+def set_worship_plan(month, year, sunday_date, songs=None, practice_datetime=None, practice_location=None, worship_leader_notes=None, notify=1):
 	"""The Sunday's worship leader (or a Music Team Leader) sets songs / practice / notes."""
 	perms.require_lead_or_leader(sunday_date)
 	year = int(year)
@@ -1435,7 +1435,7 @@ def set_worship_plan(month, year, sunday_date, songs=None, practice_datetime=Non
 	doc.save(ignore_permissions=True)
 	after = (str(target.practice_datetime or ""), target.practice_location or "", target.worship_leader_notes or "", target.songs or "")
 	notified = 0
-	if after != before:
+	if after != before and cint(notify):
 		from church_management.api import music_schedule as ms
 
 		label = ms._fmt_date(sunday_date)

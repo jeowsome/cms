@@ -11,7 +11,7 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import getdate
+from frappe.utils import cint, getdate
 
 from church_management import chordpro
 from church_management.api import permissions as perms
@@ -417,9 +417,10 @@ def setlists_for_dates(dates):
 
 
 @frappe.whitelist()
-def save_setlist(service_date, items, title=None):
+def save_setlist(service_date, items, title=None, notify=0):
 	"""Replace the songs of the setlist for `service_date` (creating it).
-	The worship leader of either service that day, or a Music Team Leader."""
+	The worship leader of either service that day, or a Music Team Leader.
+	The lineup hears about it only when the leader saves with notify=1."""
 	service_date = str(getdate(service_date))
 	perms.require_lead_or_leader(service_date)
 	items = _parse(items, [])
@@ -435,24 +436,25 @@ def save_setlist(service_date, items, title=None):
 		}
 		for it in items if it.get("song")
 	])
-	before = [(r.song, r.song_key or "", r.section or "") for r in (frappe.get_doc("Worship Setlist", name).items if name else [])]
 	if name:
 		doc.save(ignore_permissions=True)
 	else:
 		doc.insert(ignore_permissions=True)
 	_emit("setlist_updated", {"sunday_date": service_date})
 	out = setlists_for_dates([service_date]).get(service_date)
-	# Tell that Sunday's lineup when the songs, keys or order change (notes
-	# alone don't). Quick successive edits update one unread alert.
-	after = [(r.song, r.song_key or "", r.section or "") for r in doc.items]
-	if after != before:
+	# Tell that Sunday's lineup only when the leader chose "Save & notify".
+	# A second notify while the first alert is unread updates that alert.
+	notified = 0
+	if cint(notify):
 		from church_management.api import music_schedule as ms
 
 		titles = [f"{it['title']} ({it['song_key'] or it['original_key'] or '—'})" for it in (out or {}).get("items", [])]
-		ms.alert_lineup(
-			service_date, f"Songs updated for {ms._fmt_date(service_date)}",
+		notified = ms.alert_lineup(
+			service_date, f"Songs for {ms._fmt_date(service_date)}",
 			"; ".join(titles) if titles else "The setlist was cleared.", "songs", merge_minutes=120,
 		)
+	if out is not None:
+		out["notified"] = notified or 0
 	return out
 
 

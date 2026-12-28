@@ -60,7 +60,7 @@ const widths = { sm: "md:max-w-sm", md: "md:max-w-lg", lg: "md:max-w-2xl", xl: "
         <div class="min-h-0 flex-1 overflow-y-auto px-5 pb-5 md:px-6">
           <slot />
         </div>
-        <div v-if="$slots.footer" class="flex items-center justify-end gap-2 border-t border-stone-100 bg-stone-50/70 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
+        <div v-if="$slots.footer" class="flex flex-wrap items-center justify-end gap-2 border-t border-stone-100 bg-stone-50/70 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
           <slot name="footer" />
         </div>
       </div>

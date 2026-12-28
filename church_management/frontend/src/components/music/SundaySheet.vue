@@ -2,8 +2,8 @@
 /**
  * Manage one Sunday: both lineups, the songs, and practice & notes, in tabs.
  * Open to whoever leads worship that day (morning or evening), Music Team
- * Leaders and the Administrator. Song and practice changes notify everyone
- * on that Sunday's lineup.
+ * Leaders and the Administrator. Songs and practice save only when the leader
+ * presses Save, which asks whether to notify that Sunday's lineup.
  */
 import { computed, onMounted, ref } from "vue";
 import { call } from "@/composables/useFrappeApi";
@@ -33,6 +33,9 @@ const saving = ref(false);
 const setlist = ref(null);
 const form = ref({ practice: "", location: "", notes: "", legacy: "" });
 const dirty = ref(false);
+const editor = ref(null); // SetlistEditor (exposes save / discard)
+const songsDirty = ref(false);
+const confirming = ref(false); // the "notify the lineup?" step in the footer
 
 async function load(resetForm = false) {
   try {
@@ -64,9 +67,11 @@ const TABS = computed(() => [
 ]);
 
 // Lineup
-const canChange = (sl) => !isPast.value && (sl.role !== "Worship Lead" || session.isLeader) && sl.member !== session.churchMember;
+// A worship leader edits only the service they lead (svc.can_edit); leaders edit both.
+const canEdit = (svc) => svc.can_edit !== false;
+const canChange = (sl, svc) => !isPast.value && canEdit(svc) && (sl.role !== "Worship Lead" || session.isLeader) && sl.member !== session.churchMember;
 function open(svc, sl) {
-  if (!canChange(sl)) return;
+  if (!canChange(sl, svc)) return;
   assigning.value = { date: svc.date, service: svc.service, time: svc.time, role: sl.role, slot_no: sl.slot_no, label: sl.label, member: sl.member };
 }
 const ATTEND = [
@@ -93,7 +98,7 @@ async function attend(svc, sl, outcome) {
 }
 
 // Practice & notes
-async function savePlan() {
+async function savePlan(notify) {
   saving.value = true;
   const d = parseISO(props.date);
   try {
@@ -105,9 +110,11 @@ async function savePlan() {
       practice_datetime: form.value.practice ? form.value.practice.replace("T", " ") + ":00" : "",
       practice_location: form.value.location,
       worship_leader_notes: form.value.notes,
+      notify: notify ? 1 : 0,
     });
     dirty.value = false;
-    toast({ title: "Saved", body: r.notified ? `${r.notified} ${r.notified === 1 ? "person" : "people"} on this Sunday's lineup notified.` : "Nothing changed for the team." });
+    confirming.value = false;
+    toast({ title: "Saved", body: savedBody(notify, r.notified) });
     emit("changed");
   } catch (e) {
     toastError(e);
@@ -115,7 +122,34 @@ async function savePlan() {
     saving.value = false;
   }
 }
+function savedBody(notify, n) {
+  if (!notify) return "The team wasn't notified.";
+  return n ? `${n} ${n === 1 ? "person" : "people"} on this Sunday's lineup notified.` : "Nobody else on the lineup has a login to notify.";
+}
+async function saveSongs(notify) {
+  saving.value = true;
+  try {
+    const n = await editor.value.save(notify);
+    confirming.value = false;
+    toast({ title: "Songs saved", body: savedBody(notify, n) });
+    emit("changed");
+  } catch (e) {
+    toastError(e);
+  } finally {
+    saving.value = false;
+  }
+}
+const unsaved = computed(() => (current.value === "songs" ? songsDirty.value : current.value === "practice" ? dirty.value : false));
+function switchTab(id) {
+  if (id === current.value) return;
+  if (unsaved.value && !window.confirm("You have unsaved changes on this tab. Discard them?")) return;
+  if (current.value === "songs" && songsDirty.value) editor.value?.discard();
+  if (current.value === "practice" && dirty.value) load(true);
+  confirming.value = false;
+  current.value = id;
+}
 function close() {
+  if ((songsDirty.value || dirty.value) && !window.confirm("You have unsaved changes. Close without saving?")) return;
   emit("changed");
   emit("close");
 }
@@ -129,7 +163,7 @@ function close() {
         :aria-selected="current === t.id"
         class="shrink-0 rounded-xl px-3.5 py-2 text-sm font-semibold transition"
         :class="current === t.id ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'"
-        @click="current = t.id"
+        @click="switchTab(t.id)"
       >{{ t.label }}<span v-if="t.id === 'practice' && dirty" class="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-400 align-middle" /></button>
     </div>
 
@@ -143,17 +177,20 @@ function close() {
         </p>
         <div class="grid gap-4 md:grid-cols-2">
           <div v-for="svc in day.services" :key="svc.key">
-            <p class="text-[11px] font-bold uppercase tracking-[0.14em]" :class="svc.service === 'Morning' ? 'text-rose-700' : 'text-stone-600'">{{ svc.service }} · {{ fmtTime(svc.time) }}</p>
+            <p class="text-[11px] font-bold uppercase tracking-[0.14em]" :class="svc.service === 'Morning' ? 'text-rose-700' : 'text-stone-600'">
+              {{ svc.service }} · {{ fmtTime(svc.time) }}
+              <span v-if="!canEdit(svc)" class="ml-1 normal-case tracking-normal font-semibold text-stone-400">· view only (led by someone else)</span>
+            </p>
             <ul class="mt-2 space-y-1.5">
               <li v-for="sl in svc.slots" :key="sl.role + sl.slot_no">
                 <div
                   class="flex items-center gap-2.5 rounded-2xl p-2 pr-3 ring-1 transition"
                   :class="[
                     sl.member ? 'bg-stone-50/80 ring-stone-100' : 'bg-rose-50/40 ring-transparent border-2 border-dashed border-rose-200',
-                    canChange(sl) ? 'cursor-pointer hover:bg-white hover:shadow-sm hover:ring-rose-200' : '',
+                    canChange(sl, svc) ? 'cursor-pointer hover:bg-white hover:shadow-sm hover:ring-rose-200' : '',
                   ]"
-                  :role="canChange(sl) ? 'button' : undefined"
-                  :tabindex="canChange(sl) ? 0 : undefined"
+                  :role="canChange(sl, svc) ? 'button' : undefined"
+                  :tabindex="canChange(sl, svc) ? 0 : undefined"
                   @click="open(svc, sl)"
                   @keydown.enter="open(svc, sl)"
                 >
@@ -168,7 +205,7 @@ function close() {
                     </span>
                   </span>
                   <template v-if="isPast">
-                    <span v-if="sl.member && sl.member !== session.churchMember" class="flex shrink-0 gap-0.5 rounded-xl bg-white p-0.5 ring-1 ring-stone-200" @click.stop>
+                    <span v-if="sl.member && sl.member !== session.churchMember && canEdit(svc)" class="flex shrink-0 gap-0.5 rounded-xl bg-white p-0.5 ring-1 ring-stone-200" @click.stop>
                       <button
                         v-for="a in ATTEND" :key="a.id"
                         class="rounded-lg px-2 py-1 text-[11px] font-bold transition disabled:opacity-50"
@@ -181,7 +218,7 @@ function close() {
                   </template>
                   <template v-else>
                     <SlotStatus v-if="sl.member" :status="sl.status" size="xs" />
-                    <span v-if="canChange(sl)" class="text-xs font-bold text-rose-700">{{ sl.member ? "Change" : "Assign" }}</span>
+                    <span v-if="canChange(sl, svc)" class="text-xs font-bold text-rose-700">{{ sl.member ? "Change" : "Assign" }}</span>
                   </template>
                 </div>
               </li>
@@ -194,11 +231,11 @@ function close() {
       <!-- Songs -->
       <div v-show="current === 'songs'">
         <div class="rounded-2xl bg-stone-50/70 p-3 ring-1 ring-stone-100">
-          <SetlistEditor :service-date="date" v-model:setlist="setlist" />
+          <SetlistEditor ref="editor" :service-date="date" v-model:setlist="setlist" @dirty="(v) => { songsDirty = v; if (!v) confirming = false; }" />
         </div>
         <p class="mt-2 flex items-center gap-1.5 text-[12px] text-stone-500">
           <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" /></svg>
-          Changes save as you go and notify everyone on this Sunday's lineup (one alert, kept up to date). Both services share this set.
+          Nothing is sent until you press Save. You can then choose whether to notify this Sunday's lineup. Both services share this set.
         </p>
       </div>
 
@@ -222,20 +259,38 @@ function close() {
           <span class="mb-1 block text-xs font-semibold text-stone-600">Other song notes (not in the library)</span>
           <textarea v-model="form.legacy" rows="2" class="cm-field h-auto py-2.5" @input="dirty = true" />
         </label>
-        <p class="text-[12px] text-stone-500">Saving tells everyone on this Sunday's lineup what changed.</p>
+        <p class="text-[12px] text-stone-500">Nothing is sent until you press Save. You can then choose whether to notify this Sunday's lineup.</p>
       </div>
     </template>
 
-    <template v-if="current === 'practice'" #footer>
-      <span v-if="dirty" class="mr-auto text-xs font-semibold text-amber-700">Unsaved changes</span>
-      <button
-        class="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-rose-800 disabled:opacity-50"
-        :disabled="saving || !dirty"
-        @click="savePlan"
-      >
-        <span v-if="saving" class="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-        Save & notify
-      </button>
+    <template v-if="current === 'songs' || current === 'practice'" #footer>
+      <!-- Step 2: confirm, and choose whether the lineup hears about it -->
+      <template v-if="confirming">
+        <p class="mr-auto text-sm font-semibold text-stone-800">Notify everyone on this Sunday's lineup about the {{ current === "songs" ? "songs" : "practice and notes" }}?</p>
+        <button class="rounded-xl px-3 py-2.5 text-sm font-semibold text-stone-600 hover:bg-stone-100" :disabled="saving" @click="confirming = false">Back</button>
+        <button
+          class="rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50 disabled:opacity-50"
+          :disabled="saving"
+          @click="current === 'songs' ? saveSongs(false) : savePlan(false)"
+        >Save only</button>
+        <button
+          class="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-rose-800 disabled:opacity-50"
+          :disabled="saving"
+          @click="current === 'songs' ? saveSongs(true) : savePlan(true)"
+        >
+          <span v-if="saving" class="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+          Save &amp; notify
+        </button>
+      </template>
+      <!-- Step 1 -->
+      <template v-else>
+        <span v-if="unsaved" class="mr-auto text-xs font-semibold text-amber-700">Unsaved changes</span>
+        <button
+          class="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-rose-800 disabled:opacity-50"
+          :disabled="saving || !unsaved"
+          @click="confirming = true"
+        >Save…</button>
+      </template>
     </template>
   </MusicSheet>
 
