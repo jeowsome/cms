@@ -1163,7 +1163,7 @@ def publish_month(month, year):
 		alert_members([m], f"{month} rotation is out", f"You have {n} slot{'s' if n != 1 else ''} this month. Accept them in My Schedule.", "rotation", "/music/me")
 	# Emails go out from a background worker and are sent straight away, so they
 	# don't wait on the scheduler's email queue.
-	frappe.enqueue(send_lineup_emails, queue="short", month=month, year=year, enqueue_after_commit=True)
+	_enqueue_lineup_emails(month, year, enqueue_after_commit=True)
 	_emit("schedule_published", {"month": month, "year": year})
 	return {"ok": True, "notified": len(counts)}
 
@@ -1212,13 +1212,29 @@ def lineup_emails(month, year):
 	return out
 
 
-def send_lineup_emails(month, year, only=None):
+# Seconds between lineup emails. The mail provider (Zoho) blocks the account
+# when many messages go out at once, so the job spaces them out.
+LINEUP_EMAIL_GAP_SECONDS = 15
+
+
+def _enqueue_lineup_emails(month, year, **kw):
+	"""Background job (long queue: the pauses can add up to several minutes)."""
+	frappe.enqueue(send_lineup_emails, queue="long", timeout=3600, month=month, year=year, **kw)
+
+
+def send_lineup_emails(month, year, only=None, gap=None):
 	"""Email each person on the lineup their slots for the month (sent now, not
-	queued). `only` limits it to some email addresses. Returns what was sent."""
-	sent, failed = [], []
-	for email, args in lineup_emails(month, year).items():
-		if only and email not in only:
-			continue
+	queued), one at a time with a pause between. `only` limits it to some email
+	addresses. If the provider refuses (a sending block), the rest are left
+	unsent instead of hammering it. Returns what was sent."""
+	import time
+
+	gap = LINEUP_EMAIL_GAP_SECONDS if gap is None else gap
+	todo = [(e, a) for e, a in lineup_emails(month, year).items() if not only or e in only]
+	sent, failed, skipped = [], [], []
+	for i, (email, args) in enumerate(todo):
+		if i and gap:
+			time.sleep(gap)
 		try:
 			frappe.sendmail(
 				recipients=[email],
@@ -1228,10 +1244,18 @@ def send_lineup_emails(month, year, only=None):
 				now=True,
 			)
 			sent.append(email)
-		except Exception:
+		except Exception as e:
 			failed.append(email)
 			frappe.log_error(frappe.get_traceback(), f"Music lineup email failed: {email}")
-	return {"sent": sent, "failed": failed}
+			if "5.4.6" in str(e) or "Unusual sending activity" in str(e):
+				skipped = [x for x, _a in todo[i + 1:]]
+				frappe.log_error(
+					f"The mail provider blocked sending. Not sent: {', '.join(failed + skipped)}",
+					f"Music lineup emails stopped ({month} {year})",
+				)
+				break
+		frappe.db.commit()  # keep each Email Queue row even if the job stops later
+	return {"sent": sent, "failed": failed, "skipped": skipped}
 
 
 @frappe.whitelist()
@@ -1240,7 +1264,7 @@ def resend_lineup_emails(month, year):
 	perms.require_music_leader()
 	if frappe.db.get_value("Ministry Schedule", {"month": month, "year": int(year)}, "status") != "Published":
 		frappe.throw("Publish the lineup first.")
-	frappe.enqueue(send_lineup_emails, queue="short", month=month, year=year)
+	_enqueue_lineup_emails(month, year)
 	return {"ok": True, "people": len(lineup_emails(month, year))}
 
 
