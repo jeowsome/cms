@@ -6,7 +6,9 @@ clients refresh their views in real time.
 import frappe
 from frappe.utils import cint, getdate, now_datetime
 import json
+import unicodedata
 from datetime import timedelta
+from difflib import SequenceMatcher
 
 from church_management.api import permissions as perms
 from church_management.church_management.doctype.music_team_registration.music_team_registration import clean_envelope
@@ -551,6 +553,7 @@ def list_registrations(status=None):
 		order_by="submitted_on desc",
 		limit_page_length=500,
 	)
+	members = None  # loaded once, only if a sign-up needs suggestions
 	for r in rows:
 		r["submitted_on"] = str(r["submitted_on"]) if r.get("submitted_on") else None
 		r["reviewed_on"] = str(r["reviewed_on"]) if r.get("reviewed_on") else None
@@ -566,7 +569,10 @@ def list_registrations(status=None):
 			r["matched_church_member"] = frappe.db.get_value(
 				"Church Member", {"envelope_number": r["envelope_number"]}, "name"
 			)
-		r["suggested_members"] = [] if r["matched_church_member"] or r["status"] != "Pending" else _suggest_members(r)
+		r["suggested_members"] = []
+		if r["status"] == "Pending" and not r["matched_church_member"]:
+			members = _members_for_matching() if members is None else members
+			r["suggested_members"] = _suggest_members(r, members)
 		# Placeholders (MT-####) already on the lineup who may be this person;
 		# accepting can merge one into the matched record.
 		r["placeholder_matches"] = [] if r["status"] != "Pending" else ms_placeholder_matches(
@@ -593,35 +599,61 @@ def ms_placeholder_matches(first_name, nickname=None, exclude=None):
 	return placeholder_matches(first_name, nickname, exclude)
 
 
-def _suggest_members(reg):
-	"""Music team members added by a leader (no account yet) whose name looks like
-	the registrant's — so a self-registration can be linked to that record."""
-	first = (reg.get("first_name") or "").strip().lower()
-	last = (reg.get("last_name") or "").strip().lower()
-	if not first and not last:
-		return []
-	rows = frappe.db.sql(
-		"""select cm.name, cm.firstname, cm.lastname, cm.envelope_number, cm.email_address
-		from `tabChurch Member` cm
-		where exists (select 1 from `tabMusic Role Preference` p where p.parent = cm.name)
-		  and (lower(cm.firstname) like %(f)s or lower(ifnull(cm.lastname, '')) like %(l)s)
-		limit 20""",
-		{"f": (first[:3] + "%") if first else "-", "l": (last[:3] + "%") if last else "-"},
+def _name_words(value):
+	"""Lowercase words of a name without accents: "Ma. Peña" -> ["ma", "pena"]."""
+	text = unicodedata.normalize("NFKD", value or "")
+	return re.findall(r"[a-z]+", "".join(c for c in text if not unicodedata.combining(c)).lower())
+
+
+def _same_word(a, b):
+	"""Equal, or one is the short form of the other ("Ben" for Benjamin)."""
+	return a == b or (min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)))
+
+
+def name_match(reg, member):
+	"""How well a sign-up's name fits a church member: "same" (first and last name
+	agree, allowing short forms, nicknames, accents and small typos in the last
+	name), "first", "last", or None."""
+	mine = _name_words(reg.get("first_name")) + _name_words(reg.get("nickname"))
+	theirs = _name_words(member.get("firstname")) + _name_words(member.get("nickname"))
+	first = any(_same_word(a, b) for a in mine for b in theirs)
+	my_last, their_last = ("".join(_name_words(n)) for n in (reg.get("last_name"), member.get("lastname")))
+	last = bool(my_last and their_last) and SequenceMatcher(None, my_last, their_last).ratio() >= 0.85
+	if first and (last or not their_last):
+		return "same"
+	return "first" if first else "last" if last else None
+
+
+def _suggest_members(reg, members=None):
+	"""Church records that may be this registrant, so a sign-up without a (correct)
+	envelope number doesn't become a second record: anyone in the church with the
+	same name, plus music team members without a login who share a first or last
+	name. Unclaimed placeholders (MT-####) are offered by placeholder_matches."""
+	out = []
+	for r in _members_for_matching() if members is None else members:
+		match = name_match(reg, r)
+		if not match or (match != "same" and (r.has_login or not r.on_team)):
+			continue
+		if (r.envelope_number or "").startswith("MT-") and not r.has_login:
+			continue
+		out.append({
+			"name": r.name, "full_name": ((r.firstname or "") + " " + (r.lastname or "")).strip(),
+			"envelope_number": r.envelope_number, "same_name": match == "same", "has_login": bool(r.has_login),
+		})
+	out.sort(key=lambda x: not x["same_name"])
+	return out[:6]
+
+
+def _members_for_matching():
+	return frappe.db.sql(
+		"""select cm.name, cm.firstname, cm.lastname, cm.nickname, cm.envelope_number,
+		  exists (select 1 from `tabMusic Role Preference` p
+		    where p.parent = cm.name and p.parenttype = 'Church Member') as on_team,
+		  exists (select 1 from `tabUser` u
+		    where u.name = cm.email_address and cm.email_address != '') as has_login
+		from `tabChurch Member` cm order by cm.firstname, cm.lastname""",
 		as_dict=True,
 	)
-	out = []
-	for r in rows:
-		if r.email_address and frappe.db.exists("User", r.email_address):
-			continue  # already has a login
-		f, l = (r.firstname or "").lower(), (r.lastname or "").lower()
-		score = (2 if f == first else 1 if f[:3] == first[:3] else 0) + (2 if l == last else 1 if l and l[:3] == last[:3] else 0)
-		if score >= 2:
-			out.append({
-				"name": r.name, "full_name": ((r.firstname or "") + " " + (r.lastname or "")).strip(),
-				"envelope_number": r.envelope_number, "score": score,
-			})
-	out.sort(key=lambda x: -x["score"])
-	return out[:4]
 
 
 @frappe.whitelist()

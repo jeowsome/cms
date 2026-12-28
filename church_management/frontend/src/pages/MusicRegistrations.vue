@@ -124,6 +124,10 @@ watch(() => selected.value?.name, () => {
   // Never pre-selected: reconciling is the leader's call.
   mergeWith.value = (selected.value?.placeholder_matches || []).length || !selected.value?.matched_church_member ? null : "";
 });
+// Church records with the registrant's name: likely the same person.
+const sameName = computed(() =>
+  unmatched.value ? (selected.value?.suggested_members || []).filter((m) => m.same_name) : []
+);
 const needsMergeChoice = computed(() => mergeWith.value === null);
 const fmtShort = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
@@ -141,9 +145,12 @@ async function accept() {
     : p
       ? `\n\nThe placeholder “${p.full_name}” (${p.envelope_number}) will be merged into their record: its ${p.upcoming.length} upcoming slot(s), roles and history move over and the placeholder is removed. This can't be undone.`
       : mergeWith.value === NEW
-        ? "\n\nThey have no church record yet, so a new music member record is created (MT- number in place of an envelope)."
+        ? "\n\nA new music member record is created (MT- number in place of an envelope)."
         : "";
-  if (!confirm(`Accept ${who}? This creates a user account and emails a temporary password.${merge}`)) return;
+  const dupe = sameName.value.length
+    ? `\n\nWARNING: a church record with this name already exists: ${sameName.value.map((m) => `${m.full_name} (${m.envelope_number})`).join(", ")}. If it's the same person, cancel and link the sign-up to that record first, or they'll have two records.`
+    : "";
+  if (!confirm(`Accept ${who}? This creates a user account and emails a temporary password.${merge}${dupe}`)) return;
   acting.value = true;
   actionMsg.value = "";
   try {
@@ -281,6 +288,7 @@ async function logout() { await session.logout(); router.replace("/login"); }
                   <div class="text-[10px] text-ink-400 mt-0.5">
                     Env <span class="font-semibold text-ink-600">{{ r.envelope_number || '—' }}</span>
                     · {{ r.submitted_on?.slice(0,10) }}
+                    <span v-if="r.suggested_members?.some((m) => m.same_name)" class="font-semibold text-amber-700">· Possible match</span>
                   </div>
                 </div>
                 <span class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full"
@@ -428,16 +436,21 @@ async function logout() { await session.logout(); router.replace("/login"); }
                 </div>
                 <div v-if="!selected.matched_church_member" class="px-4 py-3 text-[12px] text-ink-600 bg-amber-50/40 border-t border-amber-200">
                   <template v-if="selected.suggested_members?.length">
-                    <p class="font-semibold text-ink-800">Already on the music team? Link this sign-up to their record:</p>
+                    <p class="font-semibold text-ink-800">
+                      {{ sameName.length ? "Possible match: a church record with this name already exists." : "Is this one of these music team members?" }}
+                    </p>
+                    <p class="mt-0.5">If it's the same person, click the record to link this sign-up to it.</p>
                     <div class="mt-2 flex flex-wrap gap-1.5">
-                      <button v-for="m in selected.suggested_members" :key="m.name" type="button" :disabled="acting"
-                        class="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-ink-800 ring-1 ring-amber-300 hover:bg-amber-100 disabled:opacity-50"
+                      <button v-for="m in selected.suggested_members" :key="m.name" type="button" :disabled="acting || m.has_login"
+                        :title="m.has_login ? 'This record already has a login. Check whether they signed up before.' : `Link to envelope ${m.envelope_number}`"
+                        class="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-ink-800 ring-1 ring-amber-300 hover:bg-amber-100 disabled:opacity-60 disabled:hover:bg-white"
                         @click="linkSuggested(m)">
                         {{ m.full_name }}
-                        <span class="font-mono text-[10px] text-ink-400">{{ m.envelope_number }}</span>
+                        <span class="font-mono text-[10px] text-ink-500">{{ m.envelope_number }}</span>
+                        <span v-if="m.has_login" class="text-[10px] font-medium text-ink-500">already has a login</span>
                       </button>
                     </div>
-                    <p class="mt-2 text-ink-500">Or use <strong>Edit</strong> above to set the matched record by envelope number.</p>
+                    <p class="mt-2 text-ink-500">Not listed? Use <strong>Edit</strong> above to set the envelope number.</p>
                   </template>
                   <template v-else>
                     No Church Member matched yet. If they have an envelope number, use <strong>Edit</strong> above to set it. If not, choose their record below.
@@ -496,7 +509,7 @@ async function logout() { await session.logout(); router.replace("/login"); }
             <div v-if="!editing && selected.status === 'Pending' && (selected.placeholder_matches?.length || unmatched)"
               class="rounded-xl bg-violet-50 px-4 py-3 ring-1 ring-violet-200">
               <template v-if="unmatched">
-                <p class="text-sm font-bold text-ink-900">No church record yet: which record should they get? <span class="text-rose-600">*</span></p>
+                <p class="text-sm font-bold text-ink-900">{{ sameName.length ? "If none of the possible matches above is them, which record should they get?" : "No church record yet: which record should they get?" }} <span class="text-rose-600">*</span></p>
                 <p class="text-[12px] text-ink-600">For someone without an envelope number (new to the church, or baptised elsewhere). If they're on a lineup under a placeholder, pick it: it becomes their record and keeps its slots. Otherwise create a new music member.</p>
               </template>
               <template v-else>
