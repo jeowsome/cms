@@ -92,16 +92,6 @@ function slotsOf(svc) {
 const shownDays = computed(() => (statusFilter.value ? days.value.filter((d) => d.services.some((s) => slotsOf(s).length)) : days.value));
 const openCount = (day) => day.services.reduce((n, s) => n + s.slots.filter((x) => isCounted(s, x) && x.status === "open").length, 0);
 
-// How many slots each person has on a Sunday, morning and evening together.
-const slotLoad = computed(() => {
-  const out = {};
-  for (const s of board.value?.services || []) {
-    const day = (out[s.date] ||= {});
-    for (const x of s.slots) if (x.member) day[x.member] = (day[x.member] || 0) + 1;
-  }
-  return out;
-});
-
 // Jump chips: scroll to a Sunday, and mark the one in view.
 const activeDay = ref(null);
 const dayId = (iso) => `sunday-${iso}`;
@@ -443,11 +433,6 @@ function attendanceSummary(day) {
                         <span class="flex items-center gap-1.5">
                           <span class="truncate text-sm font-semibold leading-5 text-stone-900">{{ sl.member_name }}</span>
                           <span v-if="memberInfo[sl.member]?.needs_rest && !svc.is_past" class="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" title="Needs rest" />
-                          <span
-                            v-if="!svc.is_past && slotLoad[svc.date]?.[sl.member] > 1"
-                            class="shrink-0 rounded-full bg-stone-100 px-1.5 text-[10px] font-bold leading-4 text-stone-600"
-                            :title="`${sl.member_name} has ${slotLoad[svc.date][sl.member]} slots this Sunday, morning and evening together`"
-                          >{{ slotLoad[svc.date][sl.member] }} slots</span>
                         </span>
                         <span v-if="onLeave(sl.member, svc.date)" class="block text-xs font-semibold text-rose-700">Marked away — reassign</span>
                         <span v-else-if="sl.auto_filled_from_name" class="block truncate text-xs text-violet-700">Filling in for {{ sl.auto_filled_from_name }}</span>
