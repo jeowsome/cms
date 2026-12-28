@@ -154,7 +154,7 @@ async function send() {
           <div class="divide-y divide-ink-100">
             <div v-for="r in recipients" :key="r.member + r.music_role"
                  class="px-5 py-2.5 flex items-center gap-3 hover:bg-ink-50/50">
-              <MusicAvatar :id="r.member" :name="r.member_name" :size="28" />
+              <MusicAvatar :id="r.member" :name="r.member_name" :src="store.memberById[r.member]?.image || ''" :size="28" />
               <div class="flex-1 min-w-0">
                 <div class="text-xs font-semibold text-ink-900 truncate">{{ r.member_name }}</div>
                 <div class="text-[10px] text-ink-400">{{ r.music_role }}</div>

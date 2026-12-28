@@ -1,3 +1,8 @@
+<script>
+// Where to come back to after opening a song from this page.
+let resume = null; // { month, year, date }
+</script>
+
 <script setup>
 /** Leader workspace: a month of Sunday services — slots, auto-fill, songs, publish, attendance. */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
@@ -17,8 +22,10 @@ import MusicAvatar from "@/components/MusicAvatar.vue";
 const API = "church_management.api.music_schedule.";
 const session = useSessionStore();
 const now = new Date();
-const month = ref(MONTHS[now.getMonth()]);
-const year = ref(now.getFullYear());
+const back = resume;
+resume = null;
+const month = ref(back?.month || MONTHS[now.getMonth()]);
+const year = ref(back?.year || now.getFullYear());
 const board = ref(null);
 const loading = ref(true);
 const busy = reactive({});
@@ -36,7 +43,13 @@ async function load(showSkeleton = false) {
     loading.value = false;
   }
 }
-onMounted(() => load(true));
+onMounted(async () => {
+  await load(true);
+  if (back) {
+    await nextTick();
+    jumpTo(back.date, true);
+  }
+});
 
 let timer = null;
 useRealtime("music_team_event", () => {
@@ -95,8 +108,8 @@ const openCount = (day) => day.services.reduce((n, s) => n + s.slots.filter((x) 
 // Jump chips: scroll to a Sunday, and mark the one in view.
 const activeDay = ref(null);
 const dayId = (iso) => `sunday-${iso}`;
-function jumpTo(iso) {
-  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function jumpTo(iso, instant = false) {
+  const calm = instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const area = document.getElementById("main-scroll-area");
   const el = document.getElementById(dayId(iso));
   if (!area || !el) return;
@@ -106,6 +119,9 @@ function jumpTo(iso) {
   const top = area.scrollTop + el.getBoundingClientRect().top - area.getBoundingClientRect().top - pinned - 12;
   area.scrollTo({ top, behavior: calm ? "auto" : "smooth" });
 }
+// A picked song opens in practice mode, at its place in that Sunday's set.
+const songLink = (day, i) => ({ path: `/music/setlist/${encodeURIComponent(day.info.setlist.name)}`, query: { i } });
+const rememberPlace = (day) => { resume = { month: month.value, year: year.value, date: day.date }; };
 let spy = null;
 const inView = new Set();
 watch(shownDays, async (list) => {
@@ -331,7 +347,7 @@ function attendanceSummary(day) {
         </p>
         <ul class="mt-3 space-y-2">
           <li v-for="d in board.open_declines" :key="d.name" class="flex flex-col gap-2 rounded-2xl bg-white p-3 ring-1 ring-amber-100 sm:flex-row sm:items-center">
-            <MusicAvatar :id="d.member" :name="d.member_name" :size="32" />
+            <MusicAvatar :id="d.member" :name="d.member_name" :src="d.image || ''" :size="32" />
             <p class="min-w-0 flex-1 text-sm text-stone-700">
               <b>{{ d.member_name }}</b> can't play <b>{{ d.music_role }}</b> · {{ fmtDate(d.sunday_date) }} {{ d.service_time }}
               <span class="text-stone-500">· {{ timeAgo(d.declined_at) }}</span>
@@ -376,12 +392,21 @@ function attendanceSummary(day) {
             :aria-expanded="!!openPast[day.date]"
             @click="openPast[day.date] = !openPast[day.date]"
           >{{ openPast[day.date] ? "Hide" : session.isLeader ? "Log attendance" : "Show lineup" }}</button>
-          <div v-else class="flex flex-1 items-center gap-2 md:justify-end">
-            <div class="flex min-w-0 flex-1 flex-wrap gap-1 md:justify-end">
-              <span
+          <div v-else class="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-nowrap md:justify-end">
+            <div class="flex min-w-0 flex-1 flex-wrap gap-1 md:justify-end" :class="(day.info.setlist?.items || []).length ? 'basis-full sm:basis-0' : ''">
+              <RouterLink
                 v-for="(it, i) in (day.info.setlist?.items || []).slice(0, 5)" :key="it.song + i"
-                class="inline-flex max-w-[11rem] items-center gap-1 truncate rounded-full bg-stone-50 px-2.5 py-1 text-xs text-stone-700 ring-1 ring-stone-200"
-              ><span class="truncate">{{ it.title }}</span><b class="font-mono text-rose-800">{{ it.song_key || it.original_key }}</b></span>
+                :to="songLink(day, i)"
+                class="inline-flex min-h-[36px] max-w-full items-center gap-1.5 rounded-full bg-stone-50 sm:max-w-[14rem] px-3 text-xs text-stone-700 ring-1 ring-stone-200 transition hover:bg-white hover:text-rose-800 hover:ring-rose-300 md:min-h-[30px]"
+                :title="`Open ${it.title}`"
+                @click="rememberPlace(day)"
+              ><span class="truncate">{{ it.title }}</span><b class="font-mono text-rose-800">{{ it.song_key || it.original_key }}</b></RouterLink>
+              <RouterLink
+                v-if="(day.info.setlist?.items || []).length > 5"
+                :to="songLink(day, 5)"
+                class="inline-flex min-h-[36px] items-center rounded-full px-2 text-xs font-bold text-rose-700 hover:underline md:min-h-[30px]"
+                @click="rememberPlace(day)"
+              >+{{ day.info.setlist.items.length - 5 }} more</RouterLink>
               <span v-if="!(day.info.setlist?.items || []).length" class="text-xs text-stone-500">No songs yet</span>
             </div>
             <button
@@ -424,7 +449,7 @@ function attendanceSummary(day) {
                   @click="openAssign(svc, sl)"
                   @keydown.enter="openAssign(svc, sl)"
                 >
-                  <MusicAvatar v-if="sl.member" :id="sl.member" :name="sl.member_name" :size="28" />
+                  <MusicAvatar v-if="sl.member" :id="sl.member" :name="sl.member_name" :src="sl.image || ''" :size="28" />
                   <span v-else class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-rose-300 text-sm leading-none text-rose-500" aria-hidden="true">+</span>
                   <span class="min-w-0 flex-1 xl:flex xl:items-center xl:gap-2">
                     <span class="block xl:truncate text-[11px] font-bold uppercase leading-[14px] tracking-wide text-stone-500 xl:w-32 xl:shrink-0" :title="sl.label">{{ sl.label }}</span>

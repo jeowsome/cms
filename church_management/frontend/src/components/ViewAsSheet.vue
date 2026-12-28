@@ -61,7 +61,7 @@ async function pick(u) {
           :disabled="!!busy"
           @click="pick(u)"
         >
-          <MusicAvatar :id="u.name" :name="u.full_name || u.name" :size="38" />
+          <MusicAvatar :id="u.name" :name="u.full_name || u.name" :src="u.user_image || ''" :size="38" />
           <span class="min-w-0 flex-1">
             <span class="block truncate text-sm font-semibold text-stone-900">{{ u.full_name || u.name }}</span>
             <span class="block truncate text-xs text-stone-500">{{ u.name }}</span>

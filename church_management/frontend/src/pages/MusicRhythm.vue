@@ -76,7 +76,7 @@ const restCount = computed(() => team.value.filter((t) => t.needs_rest).length);
         <p class="mt-1 text-sm text-stone-500">{{ restCount ? `${restCount} teammate${restCount > 1 ? "s" : ""} could use a break` : "Everyone's workload looks healthy" }}</p>
         <ul class="mt-4 space-y-2.5">
           <li v-for="t in team" :key="t.name" class="flex items-center gap-3">
-            <MusicAvatar :id="t.name" :name="t.full_name" :size="30" />
+            <MusicAvatar :id="t.name" :name="t.full_name" :src="t.image || ''" :size="30" />
             <span class="w-32 truncate text-sm font-semibold text-stone-800 sm:w-44" :class="t.name === data.member.name ? 'text-rose-800' : ''">{{ t.name === data.member.name ? "You" : t.full_name }}</span>
             <span class="flex flex-1 gap-1">
               <span v-for="i in 6" :key="i" class="h-2.5 flex-1 rounded-full" :class="i <= t.recent_load ? (t.needs_rest ? 'bg-amber-500' : 'bg-emerald-500') : 'bg-stone-100'" />

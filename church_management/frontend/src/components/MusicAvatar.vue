@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from "vue";
+import { initials as initialsOf } from "@/utils/musicFormat";
 
 const props = defineProps({
   id: { type: String, default: "" },
@@ -31,10 +32,7 @@ function hash(s) {
 }
 
 const color = computed(() => COLORS[hash(props.id || props.name || "x") % COLORS.length]);
-const initials = computed(() => {
-  const n = (props.name || props.id || "?").trim();
-  return n.split(/\s+/).map(p => p[0]).slice(0, 2).join("").toUpperCase();
-});
+const initials = computed(() => initialsOf(props.name || props.id));
 const fontSize = computed(() => Math.max(9, Math.round(props.size * 0.36)));
 </script>
 
@@ -43,6 +41,8 @@ const fontSize = computed(() => Math.max(9, Math.round(props.size * 0.36)));
     v-if="src && !failed"
     :src="src"
     alt=""
+    loading="lazy"
+    decoding="async"
     class="rounded-full object-cover shrink-0"
     :class="ring"
     :style="{ width: size + 'px', height: size + 'px' }"

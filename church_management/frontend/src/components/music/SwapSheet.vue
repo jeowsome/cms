@@ -63,7 +63,7 @@ async function send() {
         :class="picked === m.name ? 'bg-sky-50 ring-sky-300' : 'bg-white ring-stone-200 hover:ring-stone-300'"
         @click="picked = m.name"
       >
-        <MusicAvatar :id="m.name" :name="m.full_name" :size="36" />
+        <MusicAvatar :id="m.name" :name="m.full_name" :src="m.image || ''" :size="36" />
         <span class="flex-1 text-sm font-semibold text-stone-900">{{ m.full_name }}</span>
         <span class="flex h-5 w-5 items-center justify-center rounded-full ring-2" :class="picked === m.name ? 'bg-sky-600 ring-sky-600' : 'ring-stone-300'">
           <svg v-if="picked === m.name" class="h-3 w-3 text-white" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>

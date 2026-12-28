@@ -1,4 +1,5 @@
 <script setup>
+import { initials as initialsOf } from "@/utils/musicFormat";
 import { onMounted, ref, computed, reactive } from "vue";
 import { call } from "@/composables/useFrappeApi";
 import { useSessionStore } from "@/stores/session";
@@ -126,8 +127,7 @@ function reset(u) {
 }
 
 function initials(u) {
-  const s = (u.full_name || u.email || "?").trim();
-  return s.split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase();
+  return initialsOf(u.full_name || u.email);
 }
 </script>
 

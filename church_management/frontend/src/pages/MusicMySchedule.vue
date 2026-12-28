@@ -6,7 +6,7 @@ import { call } from "@/composables/useFrappeApi";
 import { useRealtime } from "@/composables/useRealtime";
 import { useSessionStore } from "@/stores/session";
 import { toast, toastError } from "@/composables/useMusicToasts";
-import { fmtDate, fmtTime, relDays, tenure, fmtPractice } from "@/utils/musicFormat";
+import { fmtDate, fmtTime, relDays, tenure, fmtPractice, firstNameOf } from "@/utils/musicFormat";
 import MusicHeader from "@/components/MusicHeader.vue";
 import Skeleton from "@/components/music/Skeleton.vue";
 import InfoTip from "@/components/music/InfoTip.vue";
@@ -68,7 +68,7 @@ function jumpTo(s) {
     setTimeout(() => { if (flash.value === s.row_name) flash.value = null; }, 1600);
   });
 }
-const firstName = computed(() => (member.value?.full_name || "").split(" ")[0]);
+const firstName = computed(() => firstNameOf(member.value?.full_name));
 
 async function load() {
   if (!session.ready) await session.refresh();
@@ -344,7 +344,7 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
       <!-- Swap requests -->
       <section v-if="received.length || sent.length" class="space-y-2">
         <div v-for="r in received" :key="r.name" class="flex flex-col gap-3 rounded-2xl bg-sky-50 p-4 ring-1 ring-sky-200 sm:flex-row sm:items-center">
-          <MusicAvatar :id="r.from_member" :name="r.from_member_name" :size="40" />
+          <MusicAvatar :id="r.from_member" :name="r.from_member_name" :src="r.from_image || ''" :size="40" />
           <div class="min-w-0 flex-1">
             <p class="text-sm font-semibold text-stone-900">{{ r.from_member_name }} asks you to take their slot</p>
             <p class="text-[13px] text-stone-600">{{ r.music_role }} · {{ fmtDate(r.sunday_date) }} {{ r.service_time }}<template v-if="r.reason"> · “{{ r.reason }}”</template></p>

@@ -61,7 +61,7 @@ async function confirm() {
       <template v-else-if="preview?.candidate">
         <p class="text-[11px] font-bold uppercase tracking-[0.12em] text-violet-700">Auto fill-in</p>
         <div class="mt-2 flex items-center gap-3">
-          <MusicAvatar :id="preview.candidate.member" :name="preview.candidate.full_name" :size="40" />
+          <MusicAvatar :id="preview.candidate.member" :name="preview.candidate.full_name" :src="preview.candidate.image || ''" :size="40" />
           <div class="min-w-0">
             <p class="font-semibold text-stone-900">{{ preview.candidate.full_name }} takes {{ item.extra ? item.role : "your slot" }}</p>
             <p class="text-xs text-stone-600">

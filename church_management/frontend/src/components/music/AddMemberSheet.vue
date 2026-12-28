@@ -101,7 +101,7 @@ async function save() {
             :disabled="!!r.on_team"
             @click="useExisting(r)"
           >
-            <MusicAvatar :id="r.name" :name="r.full_name" :size="32" />
+            <MusicAvatar :id="r.name" :name="r.full_name" :src="r.image || ''" :size="32" />
             <span class="flex-1 text-sm font-semibold text-stone-900">{{ r.full_name }}</span>
             <span class="font-mono text-xs text-stone-500">{{ r.envelope_number }}</span>
             <span v-if="r.on_team" class="text-xs font-semibold text-stone-500">On team</span>
@@ -117,7 +117,7 @@ async function save() {
     <!-- Step 2: details + roles -->
     <div v-else class="space-y-4">
       <div v-if="!existing.new" class="flex items-center gap-3 rounded-2xl bg-stone-50 p-3 ring-1 ring-stone-100">
-        <MusicAvatar :id="existing.name" :name="existing.full_name" :size="36" />
+        <MusicAvatar :id="existing.name" :name="existing.full_name" :src="existing.image || ''" :size="36" />
         <span class="flex-1"><span class="block text-sm font-semibold">{{ existing.full_name }}</span><span class="block font-mono text-xs text-stone-500">{{ existing.envelope_number }}</span></span>
         <button class="text-xs font-semibold text-stone-500 hover:text-stone-800" @click="existing = null">Change</button>
       </div>

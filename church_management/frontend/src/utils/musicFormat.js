@@ -112,6 +112,27 @@ export function shiftMonth(month, year, delta) {
 
 export const KIND_LABELS = { vacation: "Away", medical: "Medical", event: "Event", suspended: "On break" };
 
+/** The first whole symbol of `s`: an emoji made of several code points stays in one piece. */
+function firstSymbol(s) {
+  if (typeof Intl !== "undefined" && Intl.Segmenter) {
+    for (const g of new Intl.Segmenter().segment(s)) return g.segment;
+  }
+  return Array.from(s)[0] || "";
+}
+
+/** "Ana Cruz 🎸" → "AC". Emojis are left out, unless the name is only emojis. */
 export function initials(name) {
-  return (name || "?").trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+  const n = (name || "").trim();
+  const letters = n.split(/\s+/).map((w) => w.match(/[\p{L}\p{N}]/u)?.[0]).filter(Boolean);
+  return letters.slice(0, 2).join("").toUpperCase() || firstSymbol(n) || "?";
+}
+
+/** First name for tight spots, with the emojis next to it: "🎸 Ben Cruz" → "🎸 Ben". */
+export function firstNameOf(name) {
+  const words = (name || "").trim().split(/\s+/);
+  const first = words.findIndex((w) => /[\p{L}\p{N}]/u.test(w));
+  if (first < 0) return words.join(" ");
+  let end = first + 1;
+  while (end < words.length && !/[\p{L}\p{N}]/u.test(words[end])) end += 1;
+  return words.slice(0, end).join(" ");
 }

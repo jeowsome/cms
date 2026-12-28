@@ -71,6 +71,7 @@ const chartMode = computed(() =>
   instrument.value === "bass" ? "bass" : instrument.value === "lyrics" ? "lyrics" : "chords"
 );
 
+let raf = 0; // auto-scroll frame; the watcher below may stop it right away
 function resetKey() {
   semis.value = props.startKey && baseKey.value ? semitonesBetween(baseKey.value, props.startKey) : 0;
 }
@@ -91,7 +92,6 @@ function zoom(d) {
 }
 
 // --- Auto-scroll -------------------------------------------------------------
-let raf = 0;
 let lastTs = 0;
 let carry = 0;
 function tick(ts) {

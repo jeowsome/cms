@@ -1,4 +1,5 @@
 <script setup>
+import { initials } from "@/utils/musicFormat";
 import MusicHeader from "@/components/MusicHeader.vue";
 import AppNotificationsCard from "@/components/music/AppNotificationsCard.vue";
 import { ref, computed, onMounted, nextTick } from "vue";
@@ -158,7 +159,7 @@ onMounted(async () => {
         <div class="flex items-center gap-4">
           <div class="w-16 h-16 rounded-full bg-white/20 ring-2 ring-white/40 overflow-hidden flex items-center justify-center">
             <img v-if="profile.profile_image" :src="profile.profile_image" class="w-full h-full object-cover" />
-            <span v-else class="text-xl font-display font-bold">{{ (profile.nickname || profile.first_name || '?').charAt(0) }}</span>
+            <span v-else class="text-xl font-display font-bold">{{ initials(profile.nickname || profile.first_name) }}</span>
           </div>
           <div>
             <div class="text-[10px] font-black uppercase tracking-[0.25em] text-rose-200 mb-1">Music Team · Member</div>

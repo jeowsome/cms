@@ -138,7 +138,7 @@ const relCls = (r) => (r >= 90 ? "bg-emerald-500" : r >= 75 ? "bg-amber-500" : "
           @click="openName = m.name"
         >
           <span class="flex min-w-0 items-center gap-3 lg:col-span-1">
-            <MusicAvatar :id="m.name" :name="m.full_name" :size="40" />
+            <MusicAvatar :id="m.name" :name="m.full_name" :src="m.image || ''" :size="40" />
             <span class="min-w-0">
               <span class="flex flex-wrap items-center gap-1.5">
                 <span class="truncate text-sm font-bold text-stone-900">{{ m.full_name }}</span>

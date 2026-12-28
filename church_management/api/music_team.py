@@ -54,7 +54,11 @@ def get_members():
 		""",
 		as_dict=True,
 	)
+	from church_management.api.music_schedule import _member_photos
+
+	photos = _member_photos([m["name"] for m in rows])
 	for m in rows:
+		m["image"] = photos.get(m["name"])
 		prefs = frappe.get_all(
 			"Music Role Preference",
 			filters={"parent": m["name"]},
@@ -1373,7 +1377,11 @@ def list_swap_requests(member=None, status=None, direction=None, limit=50):
 			"reason", "status", "requested_on", "responded_on", "responded_by"],
 		order_by="requested_on desc", limit_page_length=int(limit),
 	)
+	from church_management.api.music_schedule import _member_photos
+
+	photos = _member_photos({r["from_member"] for r in rows if r.get("from_member")})
 	for r in rows:
+		r["from_image"] = photos.get(r["from_member"])
 		r["sunday_date"] = str(r["sunday_date"]) if r.get("sunday_date") else None
 		r["requested_on"] = str(r["requested_on"]) if r.get("requested_on") else None
 		r["responded_on"] = str(r["responded_on"]) if r.get("responded_on") else None
@@ -1423,7 +1431,7 @@ def list_swap_candidates(sunday_date, service_time, music_role, exclude_member=N
 		d = getdate(sunday_date)
 		ctx = ms.Ctx(d, d)
 		return [
-			{"name": c["member"], "full_name": c["full_name"]}
+			{"name": c["member"], "full_name": c["full_name"], "image": c["image"]}
 			for c in ctx.extra_candidates(music_role, (d, svc), exclude={exclude_member})
 			if c["eligible"]
 		]
@@ -1434,7 +1442,9 @@ def list_swap_candidates(sunday_date, service_time, music_role, exclude_member=N
 		ok = {m["name"] for m in _roster() if m["can_lead_worship"]}
 		pool = [m for m in pool if m["name"] in ok]
 	out = []
+	photos = ms._member_photos([m["name"] for m in pool])
 	for m in pool:
+		m["image"] = photos.get(m["name"])
 		if m["name"] in busy_members or m["name"] in unavailable_members:
 			continue
 		m["full_name"] = ((m["nickname"] or "").strip()

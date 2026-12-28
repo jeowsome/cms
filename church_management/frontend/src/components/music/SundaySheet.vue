@@ -209,7 +209,7 @@ function close() {
                   @click="open(svc, sl)"
                   @keydown.enter="open(svc, sl)"
                 >
-                  <MusicAvatar v-if="sl.member" :id="sl.member" :name="sl.member_name" :size="30" />
+                  <MusicAvatar v-if="sl.member" :id="sl.member" :name="sl.member_name" :src="sl.image || ''" :size="30" />
                   <span v-else class="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border-2 border-dashed border-rose-300 text-rose-400">+</span>
                   <span class="min-w-0 flex-1">
                     <span class="block text-[10px] font-bold uppercase tracking-wide text-stone-500">{{ sl.label }}</span>

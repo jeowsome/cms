@@ -263,7 +263,7 @@ def list_viewable_users(search=None):
 		or_filters = [["name", "like", like], ["full_name", "like", like]]
 	users = frappe.get_all(
 		"User", filters=filters, or_filters=or_filters,
-		fields=["name", "full_name", "user_type", "last_login"],
+		fields=["name", "full_name", "user_type", "last_login", "user_image"],
 		order_by="last_login desc", limit_page_length=40,
 	)
 	names = [u.name for u in users]

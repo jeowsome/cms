@@ -1,7 +1,7 @@
 <script setup>
 /** One service the member is on: role + status, actions, practice, setlist and the full lineup. */
 import { computed, ref } from "vue";
-import { fmtPractice, fmtTime, monthShort, dayNum, weekdayShort, relDays } from "@/utils/musicFormat";
+import { fmtPractice, fmtTime, monthShort, dayNum, weekdayShort, relDays, firstNameOf } from "@/utils/musicFormat";
 import SlotStatus from "@/components/music/SlotStatus.vue";
 import SetlistPeek from "@/components/music/SetlistPeek.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
@@ -12,7 +12,7 @@ const props = defineProps({
   featured: { type: Boolean, default: false },
 });
 const emit = defineEmits(["accept", "undo", "decline", "swap", "manage", "decline-extra"]);
-const showSongs = ref(props.featured);
+const showSongs = ref(true); // songs that are set are one tap away
 
 const filled = computed(() => props.svc.lineup.filter((l) => l.member).length);
 const songCount = computed(() => (props.svc.setlist?.items?.length || 0) + (props.svc.songs_text ? props.svc.songs_text.split("\n").filter((s) => s.trim()).length : 0));
@@ -79,7 +79,7 @@ function iconsOf(l) {
   return out;
 }
 function noteOf(l) {
-  const first = (n) => (n || "").split(" ")[0];
+  const first = firstNameOf;
   if (!l.member) return l.declined_by ? { text: `${first(l.declined_by)} declined`, cls: "text-rose-600" } : null;
   if (l.swapped_from) return { text: `swapped in for ${first(l.swapped_from)}`, cls: "text-sky-700" };
   if (l.covering_for) return { text: `covers ${first(l.covering_for)}`, cls: "text-rose-600" };
@@ -268,7 +268,7 @@ function noteOf(l) {
             <span class="block text-[10px] font-bold uppercase tracking-wide text-stone-500" :title="l.title">{{ l.labels.join(" · ") }}</span>
             <span class="block truncate text-[13px] font-semibold" :class="l.member ? 'text-stone-900' : 'text-stone-500'">
               <template v-if="l.is_me">You</template>
-              <template v-else-if="l.member"><span class="sm:hidden">{{ l.member_name.split(" ")[0] }}</span><span class="hidden sm:inline">{{ l.member_name }}</span></template>
+              <template v-else-if="l.member"><span class="sm:hidden">{{ firstNameOf(l.member_name) }}</span><span class="hidden sm:inline">{{ l.member_name }}</span></template>
               <template v-else>Open</template>
             </span>
             <span v-if="noteOf(l)" class="block truncate text-[10px] font-medium" :class="noteOf(l).cls">{{ noteOf(l).text }}</span>

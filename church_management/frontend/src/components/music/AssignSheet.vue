@@ -81,7 +81,7 @@ async function pick(member) {
           :disabled="!c.eligible || !!busy || c.member === item.member"
           @click="pick(c.member)"
         >
-          <MusicAvatar :id="c.member" :name="c.full_name" :size="38" />
+          <MusicAvatar :id="c.member" :name="c.full_name" :src="c.image || ''" :size="38" />
           <span class="min-w-0 flex-1">
             <span class="flex flex-wrap items-center gap-1.5">
               <span class="text-sm font-semibold text-stone-900">{{ c.full_name }}</span>

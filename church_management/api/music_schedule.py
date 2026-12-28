@@ -295,6 +295,7 @@ class Ctx:
 
 		self.members = _roster()
 		self.names = {m["name"]: m["full_name"] for m in self.members}
+		self.photos = {m["name"]: m["image"] for m in self.members}
 
 	def can_lead(self, member):
 		return next((m.get("can_lead_worship") for m in self.members if m["name"] == member), False)
@@ -425,6 +426,7 @@ class Ctx:
 			out.append({
 				"member": member,
 				"full_name": m["full_name"],
+				"image": m.get("image"),
 				"preferred": m.get("preferred_role") == duty,
 				"plays": duty in (m.get("roles") or []),
 				"lineup_roles": roles,
@@ -460,6 +462,7 @@ class Ctx:
 			out.append({
 				"member": m["name"],
 				"full_name": m["full_name"],
+				"image": m["image"],
 				"preferred": m["preferred_role"] == role,
 				"busy": m["name"] in busy,
 				"unavailable": {"kind": un.kind, "reason": un.reason, "to_date": str(un.to_date)} if un else None,
@@ -508,7 +511,9 @@ def _roster():
 	admins = perms.admin_users()
 	rows = [r for r in rows if not (r.email_address and r.email_address in admins)]
 	emails = [r.email_address for r in rows if r.email_address]
-	users = set(frappe.get_all("User", filters={"name": ["in", emails or ["-"]], "enabled": 1}, pluck="name"))
+	users = dict(frappe.get_all("User", filters={"name": ["in", emails or ["-"]], "enabled": 1},
+	                            fields=["name", "user_image"], as_list=True))
+	photos = small_photos(users.values())
 	held = {}
 	for h in frappe.get_all(
 		"Has Role",
@@ -537,6 +542,7 @@ def _roster():
 			"contact_number": r.contact_number or "",
 			"has_account": bool(r.email_address and r.email_address in users),
 			"user": r.email_address if r.email_address in users else None,
+			"image": photos.get(users.get(r.email_address)),
 			"is_music_leader": "Music Team Leader" in held.get(r.email_address, set()),
 			"is_worship_leader": "Worship Leader" in held.get(r.email_address, set()),
 			# Only people the administrator made Worship Leader (or Music Team
@@ -876,6 +882,7 @@ def _build_services(ctx, dates):
 	for x in open_declines:
 		x["sunday_date"] = str(x["sunday_date"])
 		x["declined_at"] = str(x["declined_at"]) if x.get("declined_at") else None
+		x["image"] = ctx.photos.get(x["member"])
 
 	services = []
 	for d in dates:
@@ -901,6 +908,7 @@ def _build_services(ctx, dates):
 					"row_name": row.name if row else None,
 					"member": row.member if row else None,
 					"member_name": ctx.name_of(row.member, row.member_name) if row else None,
+					"image": ctx.photos.get(row.member) if row else None,
 					"status": ("accepted" if row.confirmed else "assigned") if row and row.member else "open",
 					"auto_filled_from_name": row.auto_filled_from_name if row else None,
 					"decline": dec,
@@ -1458,7 +1466,18 @@ def _member_photos(members):
 		return {}
 	imgs = dict(frappe.get_all("User", filters={"name": ["in", list(emails.values())], "user_image": ["is", "set"]},
 	                           fields=["name", "user_image"], as_list=True))
-	return {m: imgs[e] for m, e in emails.items() if imgs.get(e)}
+	small = small_photos(imgs.values())
+	return {m: small[imgs[e]] for m, e in emails.items() if imgs.get(e)}
+
+
+def small_photos(urls):
+	"""{photo URL: its thumbnail, or itself when it has none}, for avatars."""
+	urls = {u for u in urls if u}
+	if not urls:
+		return {}
+	thumbs = dict(frappe.get_all("File", filters={"file_url": ["in", list(urls)], "thumbnail_url": ["is", "set"]},
+	                             fields=["file_url", "thumbnail_url"], as_list=True))
+	return {u: thumbs.get(u) or u for u in urls}
 
 
 @frappe.whitelist()
@@ -1578,7 +1597,7 @@ def get_my_dashboard(member=None):
 	team = []
 	for m in ctx.members:
 		st = ctx.stats(m["name"], (nxt, "Morning"))
-		team.append({"name": m["name"], "full_name": m["full_name"], "needs_rest": st["needs_rest"],
+		team.append({"name": m["name"], "full_name": m["full_name"], "image": m["image"], "needs_rest": st["needs_rest"],
 		             "streak": st["streak"], "recent_load": st["recent_load"]})
 	team.sort(key=lambda t: (-t["recent_load"], t["full_name"]))
 
@@ -1745,8 +1764,10 @@ def search_church_members(q):
 	)
 	admins = perms.admin_users()
 	rows = [r for r in rows if not (r.email_address and r.email_address in admins)]
+	photos = _member_photos([r.name for r in rows])
 	for r in rows:
 		r["full_name"] = ((r.firstname or "") + " " + (r.lastname or "")).strip()
+		r["image"] = photos.get(r.name)
 	return rows
 
 
