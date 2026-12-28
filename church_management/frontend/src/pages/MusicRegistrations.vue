@@ -5,6 +5,7 @@ import { call } from "@/composables/useFrappeApi";
 import { useRealtime } from "@/composables/useRealtime";
 import { useSessionStore } from "@/stores/session";
 import { useRouter } from "vue-router";
+import { cleanEnvelope } from "@/utils/envelope";
 
 const router = useRouter();
 const session = useSessionStore();
@@ -461,7 +462,7 @@ async function logout() { await session.logout(); router.replace("/login"); }
                 <div><label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1">Birthday</label>
                   <input v-model="draft.birthday" type="date" class="w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm" /></div>
                 <div><label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1">Envelope #</label>
-                  <input v-model="draft.envelope_number" class="w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm font-mono" /></div>
+                  <input v-model="draft.envelope_number" @change="draft.envelope_number = cleanEnvelope(draft.envelope_number)" placeholder="e.g. 80 or 101A" class="w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm font-mono" /></div>
                 <div class="col-span-2"><label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1">Matched Church Member</label>
                   <input v-model="draft.matched_church_member" placeholder="Envelope number / member ID"
                     class="w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm font-mono" /></div>

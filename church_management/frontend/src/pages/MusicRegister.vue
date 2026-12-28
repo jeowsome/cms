@@ -3,6 +3,7 @@ import { ref, computed, onMounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import { call } from "@/composables/useFrappeApi";
 import DateInput from "@/components/DateInput.vue";
+import { cleanEnvelope } from "@/utils/envelope";
 
 const router = useRouter();
 const skillsCatalog = ref([]);
@@ -92,6 +93,13 @@ function toggleSkill(id) {
 watch(() => form.value.gender, (g) => {
   if (g !== "Male") form.value.skills = form.value.skills.filter(s => !isLeadSkill(s));
 });
+
+// Only digits and a trailing "A" can be typed; the field is rewritten directly
+// because Vue skips the update when the cleaned value hasn't changed.
+function onEnvelopeInput(e) {
+  form.value.envelope_number = cleanEnvelope(e.target.value);
+  e.target.value = form.value.envelope_number;
+}
 
 async function submit() {
   if (!valid.value || submitting.value) return;
@@ -193,9 +201,9 @@ function reset() {
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1.5">Envelope number</label>
-              <input v-model="form.envelope_number" placeholder="e.g. 0247"
+              <input :value="form.envelope_number" @input="onEnvelopeInput" autocomplete="off" autocapitalize="characters" placeholder="e.g. 80 or 101A"
                 class="w-full px-4 py-2.5 bg-ink-50 border border-ink-200 rounded-xl text-sm focus:bg-white focus:border-rose-500 focus:ring-2 focus:ring-rose-100 outline-none" />
-              <div class="text-[10px] text-ink-400 mt-1">Helps the leader match you to your member record.</div>
+              <div class="text-[10px] text-ink-400 mt-1">Just the number, plus the letter A if yours has one. Helps us match you to your member record.</div>
             </div>
             <div>
               <div class="flex items-baseline justify-between mb-1.5">

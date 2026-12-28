@@ -9,6 +9,7 @@ import json
 from datetime import timedelta
 
 from church_management.api import permissions as perms
+from church_management.church_management.doctype.music_team_registration.music_team_registration import clean_envelope
 
 
 MUSIC_MINISTRY = "Music Team"
@@ -493,7 +494,7 @@ def submit_registration(payload):
 		"contact_number": payload["contact_number"].strip(),
 		"birthday": payload["birthday"],
 		"member_since": (payload.get("member_since") or "").strip(),
-		"envelope_number": (payload.get("envelope_number") or "").strip(),
+		"envelope_number": clean_envelope(payload.get("envelope_number")),
 		"status": "Pending",
 		"submitted_on": now_datetime(),
 	})

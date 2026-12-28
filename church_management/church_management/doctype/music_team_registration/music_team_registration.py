@@ -1,6 +1,19 @@
+import re
+
 import frappe
 from frappe.model.document import Document
 from frappe.utils import now_datetime
+
+
+def clean_envelope(value):
+	"""Envelope number as stored on Church Member: digits, optionally followed by
+	"A" ("#80" -> "80", "0101 - a" -> "101A"). Keep in step with cleanEnvelope()
+	in frontend/src/utils/envelope.js."""
+	text = str(value or "").strip().upper()
+	if text.startswith("MT"):
+		return ""  # a music-team placeholder number, not an envelope
+	m = re.search(r"0*([0-9]+)(?:[\s-]*(A)(?![A-Z]))?", text)
+	return m.group(1) + (m.group(2) or "") if m else ""
 
 
 class MusicTeamRegistration(Document):
@@ -9,6 +22,9 @@ class MusicTeamRegistration(Document):
 			self.submitted_on = now_datetime()
 		if not self.status:
 			self.status = "Pending"
+
+	def validate(self):
+		self.envelope_number = clean_envelope(self.envelope_number)
 
 	def soft_match(self):
 		"""Try to find a Church Member by envelope_number, then by email."""
