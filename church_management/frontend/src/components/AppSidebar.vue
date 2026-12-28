@@ -3,10 +3,15 @@ import ViewAsSheet from "@/components/ViewAsSheet.vue";
 import { ref, computed, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useSessionStore } from "@/stores/session";
+import { useMusicBadges } from "@/stores/musicBadges";
 
 const route = useRoute();
 const router = useRouter();
 const session = useSessionStore();
+// Music pages' "new update" counts (the music header keeps them fresh).
+const badges = useMusicBadges();
+const badgeOf = (to) => (to.startsWith("/music/") && session.hasMusicAccess ? badges.count(to) : 0);
+watch(() => session.hasMusicAccess, (ok) => { if (ok) badges.refresh(); }, { immediate: true });
 const collapsed = ref(false);
 
 const navItems = computed(() => {
@@ -269,6 +274,7 @@ function toggle(label) {
               <span class="w-1 h-1 rounded-full shrink-0"
                     :class="isActive(child.to, child.exclude) ? 'bg-brand-500' : 'bg-gray-300'" />
               <span class="truncate">{{ child.label }}</span>
+              <span v-if="badgeOf(child.to) && !isActive(child.to, child.exclude)" class="ml-auto inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-[18px] text-white">{{ badgeOf(child.to) > 9 ? "9+" : badgeOf(child.to) }}</span>
             </RouterLink>
           </div>
         </div>

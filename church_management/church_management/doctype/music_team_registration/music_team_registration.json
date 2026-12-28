@@ -13,6 +13,7 @@
   "section_break_personal",
   "first_name",
   "last_name",
+  "nickname",
   "gender",
   "column_break_personal",
   "email",
@@ -47,7 +48,10 @@
    "label": "Submitted On",
    "read_only": 1
   },
-  {"fieldname": "column_break_meta", "fieldtype": "Column Break"},
+  {
+   "fieldname": "column_break_meta",
+   "fieldtype": "Column Break"
+  },
   {
    "fieldname": "reviewed_on",
    "fieldtype": "Datetime",
@@ -61,7 +65,11 @@
    "options": "User",
    "read_only": 1
   },
-  {"fieldname": "section_break_personal", "fieldtype": "Section Break", "label": "Personal Details"},
+  {
+   "fieldname": "section_break_personal",
+   "fieldtype": "Section Break",
+   "label": "Personal Details"
+  },
   {
    "fieldname": "first_name",
    "fieldtype": "Data",
@@ -77,13 +85,22 @@
    "reqd": 1
   },
   {
+   "fieldname": "nickname",
+   "fieldtype": "Data",
+   "label": "Nickname",
+   "description": "What the team calls them; used to find their placeholder record"
+  },
+  {
    "fieldname": "gender",
    "fieldtype": "Select",
    "label": "Gender",
    "options": "\nMale\nFemale",
    "reqd": 1
   },
-  {"fieldname": "column_break_personal", "fieldtype": "Column Break"},
+  {
+   "fieldname": "column_break_personal",
+   "fieldtype": "Column Break"
+  },
   {
    "fieldname": "email",
    "fieldtype": "Data",
@@ -98,7 +115,10 @@
    "label": "Contact Number",
    "reqd": 1
   },
-  {"fieldname": "section_break_extra", "fieldtype": "Section Break"},
+  {
+   "fieldname": "section_break_extra",
+   "fieldtype": "Section Break"
+  },
   {
    "fieldname": "birthday",
    "fieldtype": "Date",
@@ -110,7 +130,10 @@
    "fieldtype": "Data",
    "label": "Member Since"
   },
-  {"fieldname": "column_break_extra", "fieldtype": "Column Break"},
+  {
+   "fieldname": "column_break_extra",
+   "fieldtype": "Column Break"
+  },
   {
    "fieldname": "envelope_number",
    "fieldtype": "Data",
@@ -124,14 +147,22 @@
    "label": "Matched Church Member",
    "options": "Church Member"
   },
-  {"fieldname": "section_break_skills", "fieldtype": "Section Break", "label": "Skills"},
+  {
+   "fieldname": "section_break_skills",
+   "fieldtype": "Section Break",
+   "label": "Skills"
+  },
   {
    "fieldname": "skills",
    "fieldtype": "Table",
    "label": "Skills",
    "options": "Church Member Music Tag"
   },
-  {"fieldname": "section_break_review", "fieldtype": "Section Break", "label": "Review"},
+  {
+   "fieldname": "section_break_review",
+   "fieldtype": "Section Break",
+   "label": "Review"
+  },
   {
    "fieldname": "linked_music_member",
    "fieldtype": "Link",
@@ -148,7 +179,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-05-10 10:00:00.000000",
+ "modified": "2026-12-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Church Management",
  "name": "Music Team Registration",

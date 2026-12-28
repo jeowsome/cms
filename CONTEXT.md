@@ -1,16 +1,16 @@
 ## Current Task
-Music team scheduling rebuild (GraceBeat design) on branch `feat/music-scheduling` — built, live, pushed 2026-12-17.
+Music team follow-ups after real sign-ups (2026-12-28): data fixes, nickname/username, male-only Worship Lead, January 2027 lineup import, placeholder reconciliation, tab badges; White Gift drafts shown.
 
 ## Key Decisions
-- Engine in `api/music_schedule.py`: auto-assign by rest/streak/load/preference, decline auto-fill, slots = role + number (Back Up Singer ×2); Devotion/Laptop are extra duties for people already in the lineup
-- Access: Admin + Music Team Leader do everything; the Sunday's Worship Lead manages that date (songs, practice, both lineups, attendance); Admin grants leader roles in Team & KPIs and can "View as" any account (no notification)
-- No-login members are `MT-####` Church Members, linked later by invite, sign-up match or merge
+- Church Member `nickname` is the team display name; `gender` (from sign-ups) gates Worship Lead (male only)
+- Approving a sign-up can grant Worship Leader and merge an MT- placeholder, both only by the leader's explicit choice
+- Tab badges = unread Music Team Alerts per page route + new sign-ups since the leader's last visit; opening the page clears them
 
 ## Next Steps
-- Restart web + workers if not done (`sudo supervisorctl restart frappe-bench-web: frappe-bench-workers:`); merge `feat/music-scheduling` into main when happy
-- Members sign up at https://jbc-pasig.com/music_register → approve in Sign-ups → grant Worship Leader / Music Team Leader → Rotation "Fill remaining slots" → Publish
-- Make GitHub repo private (old commits still hold member/tithe exports)
+- Restart web + workers (`sudo supervisorctl restart frappe-bench-web: frappe-bench-workers:`): new Python is not live until then
+- Review January-2027 draft (placeholders MT-0001…0009), then Publish; don't use "Fill remaining slots" for January ("–" spots would be filled)
+- Submit White Gift WG-2026-01 when checked (kept Draft on purpose); make GitHub repo private
 
 ## Server Notes
 - Daily full backup 02:30 Manila → ~/backups/jbc-pasig.com (30 days); restore: ~/frappe-bench/restore_site_db.sh
-- No test site without root; live tests run in a rolled-back transaction with commits blocked; UI checks via headless shell + mocked API in the scratchpad
+- Data-fix/import scripts with names stay in the session scratchpad, never in git (public repo)

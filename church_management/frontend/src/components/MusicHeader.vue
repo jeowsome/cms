@@ -4,9 +4,11 @@
  * notification bell, and an avatar menu for their own profile, skills and
  * availability. Page-specific actions go in the default slot.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useSessionStore } from "@/stores/session";
+import { useMusicBadges } from "@/stores/musicBadges";
+import { useRealtime } from "@/composables/useRealtime";
 import NotificationsDrawer from "@/components/music/NotificationsDrawer.vue";
 import QuickAvailability from "@/components/music/QuickAvailability.vue";
 import MusicToasts from "@/components/music/MusicToasts.vue";
@@ -25,6 +27,7 @@ const quickAvail = ref(false);
 const menuOpen = ref(false);
 const viewAs = ref(false);
 const menuRoot = ref(null);
+const badges = useMusicBadges();
 
 // Sections by permission: everyone has their schedule and the songs;
 // Music Team Leader / Admin also manage the whole team.
@@ -57,6 +60,27 @@ const menu = computed(() => {
 function isActive(to) {
   return route.path === to || route.path.startsWith(to + "/");
 }
+
+// Badges: opening a page marks its updates seen. An update that arrives while
+// the page is open (and the window is in view) counts as seen too.
+const currentTab = computed(() => [...tabs.value, ...menu.value].map((t) => t.to).find(isActive) || null);
+const badgeText = (n) => (n > 9 ? "9+" : String(n));
+const menuBadge = computed(() => menu.value.reduce((s, m) => s + badges.count(m.to), 0));
+function seeCurrent() {
+  if (currentTab.value && !document.hidden) badges.markSeen(currentTab.value);
+}
+async function refreshBadges() {
+  await badges.refresh();
+  if (currentTab.value && badges.count(currentTab.value)) seeCurrent();
+}
+watch(currentTab, seeCurrent);
+useRealtime("music_alert", refreshBadges);
+useRealtime("music_team_event", (m) => {
+  if ((m?.action || "").startsWith("registration")) refreshBadges();
+});
+function onVisible() {
+  if (!document.hidden) refreshBadges();
+}
 function go(to) {
   menuOpen.value = false;
   router.push(to);
@@ -76,10 +100,14 @@ function onKey(e) {
 onMounted(() => {
   document.addEventListener("click", onDoc);
   document.addEventListener("keydown", onKey);
+  document.addEventListener("visibilitychange", onVisible);
+  seeCurrent();
+  badges.refresh();
 });
 onBeforeUnmount(() => {
   document.removeEventListener("click", onDoc);
   document.removeEventListener("keydown", onKey);
+  document.removeEventListener("visibilitychange", onVisible);
 });
 
 const roleLabel = computed(() => {
@@ -110,14 +138,15 @@ const roleLabel = computed(() => {
       <!-- Me: profile, skills & availability -->
       <div ref="menuRoot" class="relative">
         <button
-          class="flex items-center rounded-full p-0.5 ring-2 transition"
+          class="relative flex items-center rounded-full p-0.5 ring-2 transition"
           :class="menuOpen ? 'ring-rose-300' : 'ring-transparent hover:ring-stone-200'"
           aria-haspopup="menu"
           :aria-expanded="menuOpen"
           aria-label="My profile and availability"
           @click.stop="menuOpen = !menuOpen"
         >
-          <MusicAvatar :id="session.churchMember || session.user || ''" :name="session.user || ''" :size="36" />
+          <MusicAvatar :id="session.churchMember || session.user || ''" :name="session.displayName || session.user || ''" :src="session.userImage || ''" :size="36" />
+          <span v-if="menuBadge" class="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-rose-600 ring-2 ring-white" aria-hidden="true" />
         </button>
         <div
           v-if="menuOpen"
@@ -125,7 +154,8 @@ const roleLabel = computed(() => {
           class="absolute right-0 top-12 z-50 w-72 overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-stone-200"
         >
           <div class="border-b border-stone-100 bg-stone-50/80 px-4 py-3">
-            <p class="truncate text-sm font-semibold text-stone-900">{{ session.user }}</p>
+            <p class="truncate text-sm font-semibold text-stone-900">{{ session.displayName || session.user }}</p>
+            <p v-if="session.displayName && session.displayName !== session.user" class="truncate text-[11px] text-stone-400">{{ session.user }}</p>
             <p class="text-xs text-stone-500">{{ roleLabel }}<template v-if="!session.churchMember && !session.isAdmin"> · not linked to the team yet</template></p>
           </div>
           <div class="p-1.5">
@@ -135,7 +165,10 @@ const roleLabel = computed(() => {
               :class="isActive(m.to) ? 'bg-rose-50' : ''"
               @click="go(m.to)"
             >
-              <span class="text-sm font-semibold" :class="isActive(m.to) ? 'text-rose-800' : 'text-stone-800'">{{ m.label }}</span>
+              <span class="flex items-center gap-1.5 text-sm font-semibold" :class="isActive(m.to) ? 'text-rose-800' : 'text-stone-800'">
+                {{ m.label }}
+                <span v-if="badges.count(m.to) && !isActive(m.to)" class="inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-[18px] text-white">{{ badgeText(badges.count(m.to)) }}</span>
+              </span>
               <span class="text-xs text-stone-500">{{ m.hint }}</span>
             </button>
             <button
@@ -175,6 +208,11 @@ const roleLabel = computed(() => {
         :class="isActive(t.to) ? 'text-rose-800' : 'text-stone-500 hover:text-stone-900'"
       >
         {{ t.label }}
+        <span
+          v-if="badges.count(t.to) && !isActive(t.to)"
+          class="ml-1 inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-[18px] text-white"
+          :aria-label="`${badges.count(t.to)} new`"
+        >{{ badgeText(badges.count(t.to)) }}</span>
         <span v-if="isActive(t.to)" class="absolute inset-x-2 bottom-0 h-[3px] rounded-full bg-rose-700" />
       </RouterLink>
     </nav>

@@ -23,11 +23,9 @@ def _emit(action, payload=None):
 
 
 def _full_name(member):
-	if not member:
-		return ""
-	first = frappe.db.get_value("Church Member", member, "firstname") or ""
-	last = frappe.db.get_value("Church Member", member, "lastname") or ""
-	return (first + " " + last).strip() or member
+	from church_management.api.music_schedule import _full_name as display
+
+	return display(member)
 
 
 @frappe.whitelist(allow_guest=True)
@@ -46,7 +44,7 @@ def get_members():
 	perms.require_music_access()
 	rows = frappe.db.sql(
 		"""
-		SELECT DISTINCT cm.name, cm.firstname, cm.lastname, cm.email_address, cm.contact_number
+		SELECT DISTINCT cm.name, cm.firstname, cm.lastname, cm.nickname, cm.email_address, cm.contact_number
 		FROM `tabChurch Member` cm
 		JOIN `tabMusic Role Preference` mrp ON mrp.parent = cm.name
 		ORDER BY cm.firstname ASC
@@ -59,8 +57,8 @@ def get_members():
 			filters={"parent": m["name"]},
 			fields=["music_team_tag", "skill_level", "preferred"],
 		)
-		m["full_name"] = (m["firstname"] or "") + " " + (m["lastname"] or "")
-		m["full_name"] = m["full_name"].strip()
+		m["full_name"] = ((m["nickname"] or "").strip()
+			or ((m["firstname"] or "") + " " + (m["lastname"] or "")).strip())
 		m["roles"] = [p.music_team_tag for p in prefs]
 		preferred = next((p for p in prefs if p.preferred), None)
 		if not preferred and prefs:
@@ -425,6 +423,7 @@ def my_assignments(member=None):
 # Registration + Profile + Auth endpoints
 # =====================================================================
 
+import re
 import secrets
 import string
 
@@ -470,6 +469,10 @@ def submit_registration(payload):
 	skills = payload.get("skills") or []
 	if not skills:
 		frappe.throw("Please select at least one skill.")
+	if payload.get("gender") not in ("Male", "Female"):
+		frappe.throw("Please choose Male or Female.")
+	if perms.LEAD_ROLE in skills and payload["gender"] != "Male":
+		frappe.throw("Worship leading is for male members only. Please untick Worship Leader.")
 
 	# Reject duplicate pending registrations for the same email
 	existing = frappe.db.get_value(
@@ -484,6 +487,7 @@ def submit_registration(payload):
 		"doctype": "Music Team Registration",
 		"first_name": payload["first_name"].strip(),
 		"last_name": payload["last_name"].strip(),
+		"nickname": (payload.get("nickname") or "").strip()[:30],
 		"gender": payload["gender"],
 		"email": payload["email"].strip().lower(),
 		"contact_number": payload["contact_number"].strip(),
@@ -529,7 +533,7 @@ def list_registrations(status=None):
 		"Music Team Registration",
 		filters=filters,
 		fields=[
-			"name", "status", "submitted_on", "first_name", "last_name", "gender", "email",
+			"name", "status", "submitted_on", "first_name", "last_name", "nickname", "gender", "email",
 			"contact_number", "birthday", "member_since", "envelope_number",
 			"matched_church_member", "linked_music_member", "reviewed_on", "reviewed_by",
 			"rejection_reason",
@@ -553,6 +557,11 @@ def list_registrations(status=None):
 				"Church Member", {"envelope_number": r["envelope_number"]}, "name"
 			)
 		r["suggested_members"] = [] if r["matched_church_member"] or r["status"] != "Pending" else _suggest_members(r)
+		# Placeholders (MT-####) already on the lineup who may be this person;
+		# accepting can merge one into the matched record.
+		r["placeholder_matches"] = [] if r["status"] != "Pending" or not r["matched_church_member"] else ms_placeholder_matches(
+			r["first_name"], r.get("nickname"), exclude=r["matched_church_member"]
+		)
 		if r["matched_church_member"]:
 			cm = frappe.db.get_value(
 				"Church Member",
@@ -564,6 +573,14 @@ def list_registrations(status=None):
 				cm["birthday"] = str(cm["birthday"]) if cm.get("birthday") else None
 				r["matched_church_member_data"] = cm
 	return rows
+
+
+def ms_placeholder_matches(first_name, nickname=None, exclude=None):
+	from church_management.api.music_schedule import placeholder_matches
+
+	if exclude and (frappe.db.get_value("Church Member", exclude, "envelope_number") or "").startswith("MT-"):
+		return []  # already linked to the placeholder itself
+	return placeholder_matches(first_name, nickname, exclude)
 
 
 def _suggest_members(reg):
@@ -606,7 +623,7 @@ def update_registration(name, patch):
 	if doc.status != "Pending":
 		frappe.throw("Only pending registrations can be edited.")
 	editable = {
-		"first_name", "last_name", "gender", "email", "contact_number", "birthday",
+		"first_name", "last_name", "nickname", "gender", "email", "contact_number", "birthday",
 		"member_since", "envelope_number", "matched_church_member",
 	}
 	for k, v in (patch or {}).items():
@@ -616,6 +633,8 @@ def update_registration(name, patch):
 		doc.set("skills", [])
 		for tag in patch["skills"] or []:
 			doc.append("skills", {"music_team_tag": tag})
+	if doc.gender != "Male":
+		doc.set("skills", [s for s in doc.skills or [] if s.music_team_tag != perms.LEAD_ROLE])
 	doc.save(ignore_permissions=True)
 	frappe.db.commit()
 	_emit("registration_updated", {"name": doc.name})
@@ -623,7 +642,12 @@ def update_registration(name, patch):
 
 
 @frappe.whitelist()
-def accept_registration(name):
+def accept_registration(name, make_worship_leader=0, merge_placeholder=None):
+	"""Accept a sign-up: link it to its Church Member, give them a login, and
+	(when the leader ticks it) make a male registrant who asked to lead worship
+	a Worship Leader straight away. `merge_placeholder` folds a placeholder
+	music member (MT-####, e.g. one put on a lineup before they signed up) into
+	the matched record, schedule and all."""
 	_require_leader()
 	doc = frappe.get_doc("Music Team Registration", name)
 	if doc.status == "Accepted":
@@ -653,16 +677,22 @@ def accept_registration(name):
 		updates["email_address"] = reg_email
 	if not cm.contact_number:
 		updates["contact_number"] = doc.contact_number
+	if doc.gender in ("Male", "Female"):
+		updates["gender"] = doc.gender
+	if (doc.nickname or "").strip():
+		updates["nickname"] = doc.nickname.strip()
 	for k, v in updates.items():
 		setattr(cm, k, v)
+	# Worship leading is for male members.
+	skills = [s for s in doc.skills or [] if not (s.music_team_tag == perms.LEAD_ROLE and doc.gender != "Male")]
 	# Sync skills onto Church Member's music_team_tag child
 	existing_tags = {t.music_team_tag for t in (cm.get("music_team_tag") or [])}
-	for s in doc.skills or []:
+	for s in skills:
 		if s.music_team_tag not in existing_tags:
 			cm.append("music_team_tag", {"music_team_tag": s.music_team_tag})
 	# Ensure at least one Music Role Preference row so they appear on the roster
 	existing_prefs = {p.music_team_tag for p in (cm.get("music_role_preference") or [])}
-	for s in doc.skills or []:
+	for s in skills:
 		if s.music_team_tag not in existing_prefs:
 			cm.append("music_role_preference", {
 				"music_team_tag": s.music_team_tag,
@@ -671,8 +701,32 @@ def accept_registration(name):
 			})
 	cm.save(ignore_permissions=True)
 
+	placeholder_lead = False
+	if merge_placeholder:
+		from church_management.api.music_schedule import merge_music_member
+
+		if not (frappe.db.get_value("Church Member", merge_placeholder, "envelope_number") or "").startswith("MT-"):
+			frappe.throw("Only a music-team placeholder (MT-####) can be merged.")
+		placeholder_lead = bool(frappe.db.exists(
+			"Music Role Preference", {"parent": merge_placeholder, "music_team_tag": perms.LEAD_ROLE}
+		))
+		merge_music_member(merge_placeholder, church_member)
+
 	user_name, created = provision_music_user(doc.email, doc.first_name, doc.last_name, send_email=False)
 	temp_password = _set_temp_password(user_name) if created else None
+	granted_lead = False
+	if (
+		frappe.utils.cint(make_worship_leader)
+		and doc.gender == "Male"
+		and (placeholder_lead or any(s.music_team_tag == perms.LEAD_ROLE for s in skills))
+	):
+		user = frappe.get_doc("User", user_name)
+		if "Worship Leader" not in {r.role for r in user.roles or []}:
+			user.append("roles", {"role": "Worship Leader"})
+			user.flags.ignore_permissions = True
+			user.save(ignore_permissions=True)
+			frappe.clear_cache(user=user_name)
+		granted_lead = True
 
 	# Mark registration accepted + link
 	doc.status = "Accepted"
@@ -683,9 +737,14 @@ def accept_registration(name):
 	frappe.db.commit()
 	if temp_password:
 		_send_welcome(doc.email, doc.first_name, temp_password)
+	if granted_lead:
+		from church_management.api.music_schedule import alert
+
+		alert([user_name], "You're now a Worship Leader", "You can lead worship. Reopen the app to see your new tools.", "general", "/music/me")
+		_emit("roles_updated", {"member": church_member})
 
 	_emit("registration_accepted", {"name": doc.name})
-	return {"ok": True, "user": user_name}
+	return {"ok": True, "user": user_name, "worship_leader": granted_lead}
 
 
 def provision_music_user(email, first_name, last_name, send_email=True):
@@ -743,6 +802,7 @@ def _send_welcome(email, first_name, temp_password):
 			args={
 				"first_name": first_name,
 				"email": email,
+				"username": frappe.db.get_value("User", email, "username") or "",
 				"temp_password": temp_password,
 				"login_url": f"{site_url}/church_management#/login",
 			},
@@ -823,6 +883,7 @@ def get_my_music_profile():
 	temp_pw_pending = bool(frappe.cache().get_value(f"music_temp_pw:{user_name}"))
 	out = {
 		"user": user_name,
+		"username": user.username or "",
 		"first_name": user.first_name,
 		"last_name": user.last_name,
 		"profile_image": user.user_image,
@@ -837,6 +898,8 @@ def get_my_music_profile():
 			for p in (cm.music_role_preference or [])
 		]
 		out["envelope_number"] = cm.envelope_number
+		out["nickname"] = cm.nickname or ""
+		out["gender"] = cm.gender or ""
 		out["preferences"] = prefs
 		out["skills"] = [t.music_team_tag for t in (cm.music_team_tag or [])]
 	return out
@@ -854,27 +917,38 @@ def update_my_music_profile(patch):
 		user.last_name = patch["last_name"]
 	if "profile_image" in patch:
 		user.user_image = patch["profile_image"]
+	if "username" in patch:
+		user.username = _clean_username(patch["username"], user_name)
 	user.save(ignore_permissions=True)
 
-	if member and ("skills" in patch or "preferred" in patch):
-		cm = frappe.get_doc("Church Member", member)
-		if "skills" in patch:
-			cm.set("music_team_tag", [])
-			for tag in patch["skills"] or []:
-				cm.append("music_team_tag", {"music_team_tag": tag})
-			# Mirror into preferences if missing
-			existing = {p.music_team_tag for p in cm.music_role_preference or []}
-			for tag in patch["skills"] or []:
-				if tag not in existing:
-					cm.append("music_role_preference", {
-						"music_team_tag": tag, "skill_level": 3, "preferred": 0,
-					})
-		if "preferred" in patch:
-			for p in cm.music_role_preference or []:
-				p.preferred = 1 if p.music_team_tag == patch["preferred"] else 0
-		cm.save(ignore_permissions=True)
+	if member and "nickname" in patch:
+		nickname = (patch["nickname"] or "").strip()
+		if len(nickname) > 30:
+			frappe.throw("Keep your nickname to 30 characters or fewer.")
+		frappe.db.set_value("Church Member", member, "nickname", nickname)
+		from church_management.api.music_schedule import sync_member_name
+
+		sync_member_name(member)
+		_emit("roles_updated", {"member": member})
 	frappe.db.commit()
 	return {"ok": True}
+
+
+USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,29}$")
+
+
+def _clean_username(value, user_name):
+	"""A sign-in name: 3-30 lowercase letters, numbers, dot, dash or underscore,
+	not taken by anyone else (as a username or an email)."""
+	username = (value or "").strip().lower()
+	if not USERNAME_RE.match(username):
+		frappe.throw("Usernames are 3–30 characters: lowercase letters, numbers, dot, dash or underscore, starting with a letter or number.")
+	taken = frappe.db.get_value("User", {"username": username, "name": ["!=", user_name]}) or (
+		frappe.db.exists("User", username) and username != user_name
+	)
+	if taken:
+		frappe.throw(f"The username “{username}” is already taken. Try another.")
+	return username
 
 
 @frappe.whitelist()
@@ -949,6 +1023,13 @@ def whoami():
 	# Linked church member, if any — useful for member-scoped views to avoid
 	# a separate round-trip.
 	out["church_member"] = perms.own_member(user) if user != "Guest" else None
+	out["display_name"], out["user_image"] = None, None
+	if user != "Guest":
+		u = frappe.db.get_value("User", user, ["full_name", "user_image"], as_dict=True) or {}
+		out["user_image"] = u.get("user_image") or None
+		out["display_name"] = (
+			(_full_name(out["church_member"]) if out["church_member"] else "") or u.get("full_name") or user
+		)
 	out["impersonated_by"] = frappe.session.data.get("impersonated_by") if user != "Guest" else None
 	return out
 
@@ -1233,7 +1314,7 @@ def list_swap_candidates(sunday_date, service_time, music_role, exclude_member=N
 	# Members with this role
 	pool = frappe.db.sql(
 		"""
-		SELECT DISTINCT cm.name, cm.firstname, cm.lastname, cm.email_address
+		SELECT DISTINCT cm.name, cm.firstname, cm.lastname, cm.nickname, cm.email_address
 		FROM `tabChurch Member` cm
 		JOIN `tabMusic Role Preference` mrp ON mrp.parent = cm.name
 		WHERE mrp.music_team_tag = %(role)s
@@ -1280,7 +1361,8 @@ def list_swap_candidates(sunday_date, service_time, music_role, exclude_member=N
 	for m in pool:
 		if m["name"] in busy_members or m["name"] in unavailable_members:
 			continue
-		m["full_name"] = ((m["firstname"] or "") + " " + (m["lastname"] or "")).strip()
+		m["full_name"] = ((m["nickname"] or "").strip()
+			or ((m["firstname"] or "") + " " + (m["lastname"] or "")).strip())
 		out.append(m)
 	return out
 

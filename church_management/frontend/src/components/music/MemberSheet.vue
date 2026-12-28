@@ -79,7 +79,11 @@ watch(mergeQ, (v) => {
     mergeResults.value = ((await call(API + "search_church_members", { q: v }).catch(() => [])) || []).filter((r) => r.name !== props.m.name);
   }, 250);
 });
-const merge = (r) => run("merge", async () => {
+const merge = (r) => {
+  if (!confirm(`Merge the placeholder “${props.m.full_name}” into ${r.full_name}?\n\nIts slots, roles and history move to ${r.full_name} and the placeholder is removed. This can't be undone.`)) return;
+  return doMerge(r);
+};
+const doMerge = (r) => run("merge", async () => {
   await call(API + "merge_music_member", { source: props.m.name, target: r.name });
   toast({ title: `Merged into ${r.full_name}`, body: "Slots, history and roles moved over." });
   emit("close");

@@ -34,25 +34,35 @@ function fmtDate(iso) {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 }
 
-// Submitted counts only, per birth month
+// Per birth month: submitted counts, plus drafts shown separately (lighter bar)
+// so a count that is still being checked doesn't leave the page at zero.
 const months = computed(() => {
-  const rows = MONTHS.map((m) => ({ month: m, cash: 0, cashless: 0, entries: 0 }));
+  const rows = MONTHS.map((m) => ({ month: m, total: 0, draft: 0, entries: 0 }));
   for (const r of data.value?.by_month || []) {
     const row = rows[MONTHS.indexOf(r.month)];
     if (!row) continue;
-    if (r.mode === "Cashless") row.cashless += r.amount;
-    else row.cash += r.amount;
+    if (r.docstatus === 0) row.draft += r.amount;
+    else row.total += r.amount;
     row.entries += r.entries;
   }
-  return rows.map((r) => ({ ...r, total: r.cash + r.cashless }));
+  return rows;
 });
-const maxMonth = computed(() => Math.max(1, ...months.value.map((m) => m.total)));
+const maxMonth = computed(() => Math.max(1, ...months.value.map((m) => m.total + m.draft)));
+const sum = (rows, k) => rows.reduce((s, r) => s + (r[k] || 0), 0);
 const submittedRows = computed(() => (data.value?.rows || []).filter((r) => r.docstatus === 1));
+const draftRows = computed(() => (data.value?.rows || []).filter((r) => r.docstatus === 0));
+const hasDrafts = computed(() => draftRows.value.length > 0);
 const totals = computed(() => ({
-  cash: submittedRows.value.reduce((s, r) => s + r.total_cash, 0),
-  cashless: submittedRows.value.reduce((s, r) => s + r.total_cashless, 0),
-  items: submittedRows.value.reduce((s, r) => s + r.items_value, 0),
-  entries: submittedRows.value.reduce((s, r) => s + r.envelope_count, 0),
+  cash: sum(submittedRows.value, "total_cash"),
+  cashless: sum(submittedRows.value, "total_cashless"),
+  items: sum(submittedRows.value, "items_value"),
+  entries: sum(submittedRows.value, "envelope_count"),
+}));
+const drafts = computed(() => ({
+  cash: sum(draftRows.value, "total_cash"),
+  cashless: sum(draftRows.value, "total_cashless"),
+  items: sum(draftRows.value, "items_value"),
+  entries: sum(draftRows.value, "envelope_count"),
 }));
 </script>
 
@@ -79,20 +89,27 @@ const totals = computed(() => ({
             Submitted counts only. This is the budget for the
             <RouterLink :to="{ path: '/white-gift/projects', query: { year: data.year + 1 } }" class="text-brand-700 font-semibold hover:underline">{{ data.year + 1 }} White Gift Projects</RouterLink>.
           </p>
-          <p v-if="data.pending.count" class="mt-2 text-xs text-amber-700 bg-amber-50 rounded-lg px-2.5 py-1.5">
-            {{ data.pending.count }} draft count{{ data.pending.count === 1 ? "" : "s" }} (<CurrencyDisplay :value="data.pending.total" size="xs" weight="bold" />) not submitted yet — not counted above.
-          </p>
+          <div v-if="data.pending.count" class="mt-2 text-xs text-amber-800 bg-amber-50 ring-1 ring-amber-200 rounded-lg px-2.5 py-2">
+            <CurrencyDisplay :value="data.pending.total" size="xs" weight="bold" /> is in
+            {{ data.pending.count }} draft count{{ data.pending.count === 1 ? "" : "s" }}, not submitted yet, so it isn't counted above.
+            Submit the count once it's checked to post it to the books.
+            <RouterLink v-if="draftRows.length === 1" :to="`/white-gift/${encodeURIComponent(draftRows[0].name)}`" class="font-semibold underline">Open the draft →</RouterLink>
+          </div>
         </div>
         <div class="bg-white rounded-2xl border border-gray-100 p-4">
           <p class="text-[11px] text-gray-500 uppercase tracking-wide font-semibold">Cash · Cashless</p>
           <CurrencyDisplay :value="totals.cash" />
           <div><CurrencyDisplay :value="totals.cashless" /></div>
           <p class="text-xs text-gray-400 mt-1">{{ totals.entries }} entries</p>
+          <p v-if="hasDrafts" class="text-[11px] text-amber-700 mt-1">
+            + draft <CurrencyDisplay :value="drafts.cash" size="xs" /> · <CurrencyDisplay :value="drafts.cashless" size="xs" /> ({{ drafts.entries }} entries)
+          </p>
         </div>
         <div class="bg-white rounded-2xl border border-gray-100 p-4">
           <p class="text-[11px] text-gray-500 uppercase tracking-wide font-semibold">Items (est.)</p>
           <CurrencyDisplay :value="totals.items" />
           <p class="text-xs text-gray-400 mt-1">Not in the cash total</p>
+          <p v-if="hasDrafts && drafts.items" class="text-[11px] text-amber-700 mt-1">+ draft <CurrencyDisplay :value="drafts.items" size="xs" /></p>
         </div>
       </div>
 
@@ -130,19 +147,24 @@ const totals = computed(() => ({
         <div class="lg:col-span-2 bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
           <div class="px-4 py-3 border-b border-gray-100">
             <h2 class="text-sm font-bold text-gray-800">Per birth month</h2>
+            <p v-if="hasDrafts" class="text-[11px] text-gray-500 mt-0.5">
+              <span class="inline-block w-2 h-2 rounded-full bg-brand-500 align-middle" /> submitted
+              <span class="inline-block w-2 h-2 rounded-full bg-amber-300 align-middle ml-2" /> draft
+            </p>
           </div>
           <table class="w-full text-sm">
             <tbody>
               <tr v-for="m in months" :key="m.month" class="border-b border-gray-50 last:border-0">
                 <td class="px-4 py-1.5 text-gray-600 w-24" :class="m.month === 'No Month' ? 'italic' : ''">{{ m.month === "No Month" ? "No month" : m.month.slice(0, 3) }}</td>
-                <td class="py-1.5">
-                  <div class="h-1.5 rounded-full bg-gray-100 overflow-hidden">
-                    <div class="h-full bg-brand-500 rounded-full" :style="{ width: (m.total / maxMonth) * 100 + '%' }" />
+                <td class="py-1.5 w-full">
+                  <div class="h-1.5 rounded-full bg-gray-100 overflow-hidden flex min-w-16">
+                    <div class="h-full bg-brand-500 shrink-0" :style="{ width: (m.total / maxMonth) * 100 + '%' }" />
+                    <div class="h-full bg-amber-300 shrink-0" :style="{ width: (m.draft / maxMonth) * 100 + '%' }" />
                   </div>
                 </td>
-                <td class="px-4 py-1.5 text-right tabular">
-                  <CurrencyDisplay :value="m.total" :class="m.total ? '' : 'opacity-30'" />
-                  <span class="block text-[10px] text-gray-400">{{ m.entries }} entries</span>
+                <td class="px-4 py-1.5 text-right tabular whitespace-nowrap">
+                  <CurrencyDisplay :value="m.total + m.draft" :class="[m.total + m.draft ? '' : 'opacity-30', m.draft && !m.total ? 'text-amber-700' : '']" />
+                  <span class="block text-[10px] text-gray-400">{{ m.entries }} entries<template v-if="m.draft"> · <span class="text-amber-700">{{ m.total ? "incl. draft" : "draft" }}</span></template></span>
                 </td>
               </tr>
             </tbody>

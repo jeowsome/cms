@@ -11,7 +11,7 @@ const submitting = ref(false);
 const errorMsg = ref("");
 
 const form = ref({
-  email: "", first_name: "", last_name: "", gender: "", birthday: "",
+  email: "", first_name: "", last_name: "", nickname: "", gender: "", birthday: "",
   contact_number: "", member_since: "", envelope_number: "",
   skills: [],
 });
@@ -22,21 +22,32 @@ const valid = computed(() =>
   form.value.skills.length > 0
 );
 
-const visibleSkills = computed(() =>
-  form.value.gender === "Female"
-    ? skillsCatalog.value.filter(s => s.id.toLowerCase() !== "worship lead")
-    : skillsCatalog.value
+// Skills in three plain groups, so "Backup Singer" reads as the vocal spot and
+// percussion isn't mistaken for singing.
+const GROUPS = [
+  { id: "vocals", label: "Vocals", hint: "Singing on the platform" },
+  { id: "instr",  label: "Instruments", hint: "What you can play" },
+  { id: "serve",  label: "Support", hint: "Behind the scenes" },
+];
+const groupedSkills = computed(() =>
+  GROUPS.map(g => ({ ...g, skills: skillsCatalog.value.filter(s => s.group === g.id) }))
+    .filter(g => g.skills.length)
 );
 
+// Worship leading is for male members.
+const isLeadSkill = (id) => id.toLowerCase() === "worship lead";
+const leadBlocked = (id) => isLeadSkill(id) && form.value.gender !== "Male";
+
+const MIC = "M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z";
 const SKILL_META = {
-  "worship lead":     { label: "Worship Leader",  group: "lead",   desc: "Lead vocals + cue the band",     icon: "M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" },
-  "back up singer":   { label: "Backup Singer",   group: "vocals", desc: "Harmonies and supporting vocals", icon: "M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" },
+  "worship lead":     { label: "Worship Leader",  group: "vocals", desc: "Leads the singing and cues the band", icon: "M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" },
+  "back up singer":   { label: "Backup Singer",   group: "vocals", desc: "Sings beside the worship leader, melody or harmony", icon: MIC },
   "keyboard":         { label: "Keyboard",        group: "instr",  desc: "Piano, synth, organ",             icon: "M3 9.75h18M3 9.75v8.25A1.5 1.5 0 004.5 19.5h15a1.5 1.5 0 001.5-1.5V9.75M7.5 9.75v6m4.5-6v6m4.5-6v6" },
   "acoustic guitar":  { label: "Acoustic Guitar", group: "instr",  desc: "Strummed or fingerstyle",         icon: "M9 18V4l9-1.5v13M9 18a3 3 0 11-6 0 3 3 0 016 0zm9-1.5a3 3 0 11-6 0 3 3 0 016 0z" },
   "bass guitar":      { label: "Bass Guitar",     group: "instr",  desc: "Rhythm + low end",                icon: "M9 9l10.5-3m0 6.553v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 11-.99-3.467l2.31-.66a2.25 2.25 0 001.632-2.163zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 01-.99-3.467l2.31-.66A2.25 2.25 0 009 15.553z" },
-  "beatbox":          { label: "Beatbox",         group: "instr",  desc: "Cajón, kit, or vocal percussion", icon: "M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" },
-  "laptop":           { label: "Laptop Operator", group: "instr",  desc: "Lyrics, tracks, sound cues",      icon: "M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25m18 0A2.25 2.25 0 0018.75 3H5.25A2.25 2.25 0 003 5.25m18 0V12a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 12V5.25" },
-  "devotion":         { label: "Devotion",        group: "lead",   desc: "Open in scripture & prayer",      icon: "M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" },
+  "beatbox":          { label: "Cajón / Percussion", group: "instr", desc: "Cajón, drums or beatbox",       icon: "M4 8.5c0-1.657 3.582-3 8-3s8 1.343 8 3m-16 0c0 1.657 3.582 3 8 3s8-1.343 8-3m-16 0v7c0 1.657 3.582 3 8 3s8-1.343 8-3v-7" },
+  "laptop":           { label: "Laptop Operator", group: "serve",  desc: "Runs the lyrics slides and tracks", icon: "M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25m18 0A2.25 2.25 0 0018.75 3H5.25A2.25 2.25 0 003 5.25m18 0V12a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 12V5.25" },
+  "devotion":         { label: "Devotion",        group: "serve",  desc: "Shares a short devotion when it's your turn", icon: "M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" },
 };
 
 const HIDDEN_TAGS = new Set(["backup vocals 1", "backup vocals 2"]);
@@ -72,16 +83,14 @@ function openPicker(e) {
 function isLocked(id) { return id === devotionId.value; }
 
 function toggleSkill(id) {
-  if (isLocked(id)) return;
+  if (isLocked(id) || leadBlocked(id)) return;
   const i = form.value.skills.indexOf(id);
   if (i >= 0) form.value.skills.splice(i, 1);
   else form.value.skills.push(id);
 }
 
 watch(() => form.value.gender, (g) => {
-  if (g === "Female") {
-    form.value.skills = form.value.skills.filter(s => s.toLowerCase() !== "worship lead");
-  }
+  if (g !== "Male") form.value.skills = form.value.skills.filter(s => !isLeadSkill(s));
 });
 
 async function submit() {
@@ -100,7 +109,7 @@ async function submit() {
 
 function reset() {
   submitted.value = false;
-  form.value = { email: "", first_name: "", last_name: "", gender: "", birthday: "", contact_number: "", member_since: "", envelope_number: "", skills: devotionId.value ? [devotionId.value] : [] };
+  form.value = { email: "", first_name: "", last_name: "", nickname: "", gender: "", birthday: "", contact_number: "", member_since: "", envelope_number: "", skills: devotionId.value ? [devotionId.value] : [] };
 }
 </script>
 
@@ -149,6 +158,16 @@ function reset() {
           </div>
 
           <div>
+            <div class="flex items-baseline justify-between mb-1.5">
+              <label class="text-[10px] font-black uppercase tracking-widest text-ink-700">Nickname</label>
+              <span class="text-[10px] text-ink-400 font-medium">(optional)</span>
+            </div>
+            <input v-model="form.nickname" maxlength="30" placeholder="What the team calls you, e.g. Jojo"
+              class="w-full px-4 py-2.5 bg-ink-50 border border-ink-200 rounded-xl text-sm focus:bg-white focus:border-rose-500 focus:ring-2 focus:ring-rose-100 outline-none" />
+            <div class="text-[10px] text-ink-400 mt-1">Shown on lineups instead of your full name. You can change it later.</div>
+          </div>
+
+          <div>
             <label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1.5">Gender <span class="text-rose-600">*</span></label>
             <div class="grid grid-cols-2 gap-2.5">
               <button v-for="g in ['Male','Female']" :key="g" type="button" @click="form.gender = g"
@@ -193,35 +212,46 @@ function reset() {
               <label class="text-[10px] font-black uppercase tracking-widest text-ink-700">Skills <span class="text-rose-600">*</span></label>
               <span class="text-[10px] text-ink-400">{{ form.skills.length }} selected</span>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button v-for="s in visibleSkills" :key="s.id" type="button" @click="toggleSkill(s.id)"
-                :disabled="isLocked(s.id)"
-                class="flex items-start gap-3 p-3 rounded-xl border-2 text-left transition-all relative"
-                :class="[
-                  form.skills.includes(s.id) ? 'border-rose-500 bg-rose-50/60 shadow-sm' : 'border-ink-200 bg-white hover:border-rose-300',
-                  isLocked(s.id) ? 'cursor-default' : ''
-                ]">
-                <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-colors"
-                  :class="form.skills.includes(s.id) ? 'bg-rose-600 text-white'
-                    : s.group === 'lead' ? 'bg-amber-50 text-amber-700'
-                    : s.group === 'vocals' ? 'bg-rose-50 text-rose-700'
-                    : 'bg-brand-50 text-brand-700'">
-                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
-                    <path :d="s.icon" />
-                  </svg>
+            <div class="space-y-4">
+              <div v-for="g in groupedSkills" :key="g.id">
+                <div class="flex items-baseline gap-2 mb-2">
+                  <span class="text-[11px] font-black uppercase tracking-widest text-ink-500">{{ g.label }}</span>
+                  <span class="text-[11px] text-ink-400">{{ g.hint }}</span>
                 </div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5">
-                    <div class="text-sm font-bold" :class="form.skills.includes(s.id) ? 'text-rose-900' : 'text-ink-900'">{{ s.label }}</div>
-                    <span v-if="isLocked(s.id)" class="text-[9px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-full bg-rose-600 text-white">Required</span>
-                  </div>
-                  <div class="text-[11px] text-ink-500 mt-0.5">{{ s.desc }}</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button v-for="s in g.skills" :key="s.id" type="button" @click="toggleSkill(s.id)"
+                    :disabled="isLocked(s.id) || leadBlocked(s.id)"
+                    :aria-pressed="form.skills.includes(s.id)"
+                    class="flex items-start gap-3 p-3 rounded-xl border-2 text-left transition-all relative"
+                    :class="[
+                      form.skills.includes(s.id) ? 'border-rose-500 bg-rose-50/60 shadow-sm' : 'border-ink-200 bg-white hover:border-rose-300',
+                      isLocked(s.id) ? 'cursor-default' : '',
+                      leadBlocked(s.id) ? 'opacity-60 cursor-not-allowed hover:border-ink-200' : ''
+                    ]">
+                    <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-colors"
+                      :class="form.skills.includes(s.id) ? 'bg-rose-600 text-white'
+                        : s.group === 'vocals' ? 'bg-rose-50 text-rose-700'
+                        : s.group === 'serve' ? 'bg-amber-50 text-amber-700'
+                        : 'bg-brand-50 text-brand-700'">
+                      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+                        <path :d="s.icon" />
+                      </svg>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <div class="text-sm font-bold" :class="form.skills.includes(s.id) ? 'text-rose-900' : 'text-ink-900'">{{ s.label }}</div>
+                        <span v-if="isLocked(s.id)" class="text-[9px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-full bg-rose-600 text-white">Required</span>
+                        <span v-if="isLeadSkill(s.id)" class="text-[9px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-full bg-ink-100 text-ink-600">Male only</span>
+                      </div>
+                      <div class="text-[11px] text-ink-500 mt-0.5">{{ s.desc }}</div>
+                    </div>
+                    <div class="w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0"
+                         :class="form.skills.includes(s.id) ? 'border-rose-600 bg-rose-600' : 'border-ink-300 bg-white'">
+                      <svg v-if="form.skills.includes(s.id)" class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                    </div>
+                  </button>
                 </div>
-                <div class="w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0"
-                     :class="form.skills.includes(s.id) ? 'border-rose-600 bg-rose-600' : 'border-ink-300 bg-white'">
-                  <svg v-if="form.skills.includes(s.id)" class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                </div>
-              </button>
+              </div>
             </div>
           </div>
 

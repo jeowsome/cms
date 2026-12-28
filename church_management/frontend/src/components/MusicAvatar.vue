@@ -1,12 +1,17 @@
 <script setup>
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 
 const props = defineProps({
   id: { type: String, default: "" },
   name: { type: String, default: "" },
   size: { type: Number, default: 32 },
   ring: { type: String, default: "" },
+  // Profile photo; initials show when empty or if it fails to load.
+  src: { type: String, default: "" },
 });
+
+const failed = ref(false);
+watch(() => props.src, () => { failed.value = false; });
 
 const COLORS = [
   "from-rose-400 to-rose-600",
@@ -34,7 +39,17 @@ const fontSize = computed(() => Math.max(9, Math.round(props.size * 0.36)));
 </script>
 
 <template>
+  <img
+    v-if="src && !failed"
+    :src="src"
+    alt=""
+    class="rounded-full object-cover shrink-0"
+    :class="ring"
+    :style="{ width: size + 'px', height: size + 'px' }"
+    @error="failed = true"
+  />
   <div
+    v-else
     class="rounded-full bg-gradient-to-br text-white flex items-center justify-center font-bold shrink-0"
     :class="[color, ring]"
     :style="{ width: size + 'px', height: size + 'px', fontSize: fontSize + 'px' }"

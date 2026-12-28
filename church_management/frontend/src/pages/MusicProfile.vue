@@ -9,10 +9,11 @@ const router = useRouter();
 const session = useSessionStore();
 
 const profile = ref(null);
-const skillsCatalog = ref([]);
-const draft = ref({ first_name: "", last_name: "", profile_image: "", skills: [], preferred: "" });
+const draft = ref({ first_name: "", last_name: "", nickname: "", username: "", profile_image: "" });
 const saving = ref(false);
+const uploading = ref(false);
 const msg = ref("");
+const err = ref("");
 
 const unavailRows = ref([]);
 const newUnavail = ref({ kind: "vacation", from_date: "", to_date: "", reason: "" });
@@ -23,9 +24,9 @@ async function load() {
   draft.value = {
     first_name: profile.value.first_name || "",
     last_name: profile.value.last_name || "",
+    nickname: profile.value.nickname || "",
+    username: profile.value.username || "",
     profile_image: profile.value.profile_image || "",
-    skills: [...(profile.value.skills || [])],
-    preferred: (profile.value.preferences || []).find(p => p.preferred)?.music_team_tag || "",
   };
 
   if (profile.value.church_member) {
@@ -39,45 +40,70 @@ async function load() {
   }
 }
 
-async function loadSkills() {
-  const tags = await call("church_management.api.music_team.get_roles");
-  skillsCatalog.value = tags.map(t => ({ id: t.name, label: t.tag_label || t.name }));
-}
+const displayPreview = computed(() =>
+  draft.value.nickname.trim() || `${draft.value.first_name} ${draft.value.last_name}`.trim()
+);
 
-function toggleSkill(id) {
-  const i = draft.value.skills.indexOf(id);
-  if (i >= 0) draft.value.skills.splice(i, 1);
-  else draft.value.skills.push(id);
-  if (!draft.value.skills.includes(draft.value.preferred)) draft.value.preferred = "";
+/**
+ * Phone photos are often stored sideways with a "rotate me" tag, and the server
+ * strips that tag on upload, so the photo ends up turned. Drawing it onto a
+ * canvas applies the rotation for real (and shrinks it to avatar size).
+ */
+function uprightPhoto(file, max = 640) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.naturalWidth * scale);
+      canvas.height = Math.round(img.naturalHeight * scale);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      canvas.toBlob((blob) => {
+        if (!blob) return resolve(file);
+        const base = (file.name || "photo").replace(/\.[^.]+$/, "") || "photo";
+        resolve(new File([blob], `${base}.jpg`, { type: "image/jpeg" }));
+      }, "image/jpeg", 0.88);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
 }
 
 async function uploadImage(e) {
   const file = e.target.files?.[0];
+  e.target.value = "";
   if (!file) return;
+  uploading.value = true;
+  err.value = "";
   try {
-    const doc = await upload(file, { is_private: "0", folder: "Home/Attachments" });
+    const doc = await upload(await uprightPhoto(file), { is_private: "0", folder: "Home/Attachments" });
     draft.value.profile_image = doc?.file_url || "";
   } catch {
-    msg.value = "Image upload failed.";
+    err.value = "Image upload failed.";
+  } finally {
+    uploading.value = false;
   }
 }
 
 async function save() {
   saving.value = true;
   msg.value = "";
+  err.value = "";
   try {
-    await call("church_management.api.music_team.update_my_music_profile", {
-      patch: {
-        first_name: draft.value.first_name,
-        last_name: draft.value.last_name,
-        profile_image: draft.value.profile_image,
-        skills: draft.value.skills,
-        preferred: draft.value.preferred,
-      },
-    });
+    const patch = {
+      first_name: draft.value.first_name,
+      last_name: draft.value.last_name,
+      profile_image: draft.value.profile_image,
+      username: draft.value.username.trim().toLowerCase(),
+    };
+    if (profile.value.church_member) patch.nickname = draft.value.nickname.trim();
+    await call("church_management.api.music_team.update_my_music_profile", { patch });
     msg.value = "Saved.";
     await load();
-  } catch (e) { msg.value = e.message; }
+    await session.refresh();
+  } catch (e) { err.value = e.message; }
   finally { saving.value = false; }
 }
 
@@ -102,7 +128,7 @@ async function delUnavail(name) {
 
 async function logout() { await session.logout(); router.replace("/login"); }
 
-onMounted(async () => { await loadSkills(); await load(); });
+onMounted(load);
 </script>
 
 <template>
@@ -113,13 +139,13 @@ onMounted(async () => { await loadSkills(); await load(); });
       <div class="relative max-w-5xl mx-auto flex items-start justify-between gap-4">
         <div class="flex items-center gap-4">
           <div class="w-16 h-16 rounded-full bg-white/20 ring-2 ring-white/40 overflow-hidden flex items-center justify-center">
-            <img v-if="draft.profile_image" :src="draft.profile_image" class="w-full h-full object-cover" />
-            <span v-else class="text-xl font-display font-bold">{{ (draft.first_name || '?').charAt(0) }}</span>
+            <img v-if="profile.profile_image" :src="profile.profile_image" class="w-full h-full object-cover" />
+            <span v-else class="text-xl font-display font-bold">{{ (profile.nickname || profile.first_name || '?').charAt(0) }}</span>
           </div>
           <div>
             <div class="text-[10px] font-black uppercase tracking-[0.25em] text-rose-200 mb-1">Music Team · Member</div>
-            <h1 class="font-display font-bold text-2xl sm:text-3xl tracking-tight">{{ draft.first_name }} {{ draft.last_name }}</h1>
-            <div class="text-rose-100 text-sm mt-0.5">{{ profile.user }}</div>
+            <h1 class="font-display font-bold text-2xl sm:text-3xl tracking-tight">{{ profile.nickname || `${profile.first_name || ""} ${profile.last_name || ""}`.trim() }}</h1>
+            <div class="text-rose-100 text-sm mt-0.5">{{ profile.username ? `@${profile.username} · ` : "" }}{{ profile.user }}</div>
           </div>
         </div>
         <div class="flex items-center gap-2">
@@ -146,8 +172,9 @@ onMounted(async () => { await loadSkills(); await load(); });
                   <img v-if="draft.profile_image" :src="draft.profile_image" class="w-full h-full object-cover" />
                   <svg v-else class="w-6 h-6 text-ink-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>
                 </div>
-                <label class="px-3 py-2 rounded-lg bg-ink-50 hover:bg-ink-100 text-[12px] font-bold text-ink-700 cursor-pointer">
-                  Upload
+                <label class="px-3 py-2 rounded-lg bg-ink-50 hover:bg-ink-100 text-[12px] font-bold text-ink-700 cursor-pointer"
+                  :class="uploading ? 'opacity-50 pointer-events-none' : ''">
+                  {{ uploading ? "Uploading…" : "Upload" }}
                   <input type="file" accept="image/*" class="hidden" @change="uploadImage" />
                 </label>
                 <button v-if="draft.profile_image" @click="draft.profile_image = ''"
@@ -168,26 +195,29 @@ onMounted(async () => { await loadSkills(); await load(); });
               </div>
             </div>
 
+            <div v-if="profile.church_member">
+              <label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1.5">Nickname</label>
+              <input v-model="draft.nickname" maxlength="30" placeholder="What the team calls you"
+                class="w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm focus:bg-white focus:border-rose-500 outline-none" />
+              <p class="text-[11px] text-ink-500 mt-1">Shown on lineups and schedules as <strong class="font-semibold text-ink-700">{{ displayPreview || "—" }}</strong>. Leave blank to use your name.</p>
+            </div>
+
             <div>
-              <label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1.5">Skills</label>
-              <div class="flex flex-wrap gap-1.5">
-                <button v-for="s in skillsCatalog" :key="s.id" type="button" @click="toggleSkill(s.id)"
-                  class="px-3 py-1 rounded-full text-[11px] font-bold border-2 transition-colors"
-                  :class="draft.skills.includes(s.id) ? 'bg-rose-600 border-rose-600 text-white' : 'bg-white border-ink-200 text-ink-700 hover:border-rose-400'">
-                  {{ s.label }}
-                </button>
+              <label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1.5">Username</label>
+              <div class="flex items-center bg-ink-50 border border-ink-200 rounded-lg focus-within:bg-white focus-within:border-rose-500">
+                <span class="pl-3 text-sm text-ink-400">@</span>
+                <input v-model="draft.username" maxlength="30" autocapitalize="off" autocomplete="username" spellcheck="false"
+                  class="w-full px-1.5 py-2 bg-transparent text-sm outline-none" />
               </div>
+              <p class="text-[11px] text-ink-500 mt-1">Sign in with this or your email. Lowercase letters, numbers, dot, dash or underscore.</p>
             </div>
 
-            <div v-if="draft.skills.length">
-              <label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1.5">Preferred role</label>
-              <select v-model="draft.preferred"
-                class="w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm">
-                <option value="">— None —</option>
-                <option v-for="s in draft.skills" :key="s" :value="s">{{ s }}</option>
-              </select>
+            <div v-if="profile.church_member" class="rounded-lg bg-ink-50 px-3 py-2.5 text-[12px] text-ink-600">
+              Your roles and the dates you can't serve are in
+              <RouterLink to="/music/availability" class="font-semibold text-rose-700 hover:underline">Skills &amp; availability</RouterLink>.
             </div>
 
+            <div v-if="err" class="text-sm rounded-lg px-3 py-2 bg-rose-50 text-rose-700 border border-rose-200">{{ err }}</div>
             <div v-if="msg" class="text-sm rounded-lg px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200">{{ msg }}</div>
 
             <div class="flex justify-end pt-2">

@@ -1,6 +1,7 @@
 <script setup>
 /** Bell + slide-over feed of the signed-in user's music team alerts (realtime). */
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useMusicBadges } from "@/stores/musicBadges";
 import { useRouter } from "vue-router";
 import { call } from "@/composables/useFrappeApi";
 import { useRealtime } from "@/composables/useRealtime";
@@ -11,8 +12,11 @@ const API = "church_management.api.music_schedule.";
 const router = useRouter();
 const open = ref(false);
 const alerts = ref([]);
-const unread = ref(0);
 const loading = ref(false);
+// The unread count is shared with the page badges (opening a page reads its alerts).
+const badges = useMusicBadges();
+const unread = computed(() => badges.unread);
+watch(() => badges.readTick, () => load());
 
 const ICONS = {
   assignment: { cls: "bg-rose-100 text-rose-700", d: "M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5" },
@@ -32,7 +36,7 @@ async function load() {
   try {
     const r = await call(API + "list_my_alerts", { limit: 40 });
     alerts.value = r.alerts || [];
-    unread.value = r.unread || 0;
+    if (!badges.loaded) badges.unread = r.unread || 0;
   } catch {
     /* the bell stays quiet when offline */
   } finally {
@@ -42,15 +46,13 @@ async function load() {
 
 useRealtime("music_alert", (a) => {
   alerts.value.unshift({ ...a, is_read: 0, creation: new Date().toISOString() });
-  unread.value += 1;
   toast({ title: a.title, body: a.detail, tone: a.alert_type === "open_slot" ? "warning" : "info" });
 });
 
 async function openItem(a) {
   if (!a.is_read) {
     a.is_read = 1;
-    unread.value = Math.max(0, unread.value - 1);
-    call(API + "mark_alerts_read", { names: JSON.stringify([a.name]) }).catch(() => {});
+    call(API + "mark_alerts_read", { names: JSON.stringify([a.name]) }).then(() => badges.refresh()).catch(() => {});
   }
   open.value = false;
   if (a.route) router.push(a.route);
@@ -58,8 +60,8 @@ async function openItem(a) {
 
 async function markAll() {
   alerts.value.forEach((a) => (a.is_read = 1));
-  unread.value = 0;
   await call(API + "mark_alerts_read", {}).catch(() => {});
+  badges.refresh();
 }
 
 function onKey(e) {

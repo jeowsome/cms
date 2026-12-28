@@ -63,13 +63,23 @@ def _svc(value):
 	return "Evening" if (value or "").lower() in ("pm", "evening") else "Morning"
 
 
+def display_name(firstname=None, lastname=None, nickname=None):
+	"""What the music team sees: the member's nickname, else first + last name."""
+	return (nickname or "").strip() or ((firstname or "") + " " + (lastname or "")).strip()
+
+
 def _full_name(member):
 	if not member:
 		return ""
-	r = frappe.db.get_value("Church Member", member, ["firstname", "lastname"], as_dict=True)
+	r = frappe.db.get_value("Church Member", member, ["firstname", "lastname", "nickname"], as_dict=True)
 	if not r:
 		return member
-	return ((r.firstname or "") + " " + (r.lastname or "")).strip() or member
+	return display_name(r.firstname, r.lastname, r.nickname) or member
+
+
+def lead_not_allowed(gender):
+	"""Worship Lead is for male members; an unknown gender isn't blocked."""
+	return (gender or "") == "Female"
 
 
 def _sundays(year, month_num):
@@ -479,8 +489,8 @@ def _roster():
 	"""Every music team member (anyone with a role preference), with roles and account state."""
 	rows = frappe.db.sql(
 		"""
-		select cm.name, cm.firstname, cm.lastname, cm.email_address, cm.contact_number,
-		       cm.envelope_number, cm.creation
+		select cm.name, cm.firstname, cm.lastname, cm.nickname, cm.gender, cm.email_address,
+		       cm.contact_number, cm.envelope_number, cm.creation
 		from `tabChurch Member` cm
 		where exists (select 1 from `tabMusic Role Preference` p where p.parent = cm.name and p.parenttype = 'Church Member')
 		order by cm.firstname asc, cm.lastname asc
@@ -516,9 +526,12 @@ def _roster():
 		since = first_served.get(r.name) or min((p.creation for p in ps), default=r.creation)
 		out.append({
 			"name": r.name,
-			"full_name": ((r.firstname or "") + " " + (r.lastname or "")).strip() or r.name,
+			"full_name": display_name(r.firstname, r.lastname, r.nickname) or r.name,
+			"legal_name": ((r.firstname or "") + " " + (r.lastname or "")).strip() or r.name,
 			"firstname": r.firstname or "",
 			"lastname": r.lastname or "",
+			"nickname": r.nickname or "",
+			"gender": r.gender or "",
 			"email": r.email_address or "",
 			"contact_number": r.contact_number or "",
 			"has_account": bool(r.email_address and r.email_address in users),
@@ -527,7 +540,9 @@ def _roster():
 			"is_worship_leader": "Worship Leader" in held.get(r.email_address, set()),
 			# Only people the administrator made Worship Leader (or Music Team
 			# Leader) can be put in the Worship Lead slot.
-			"can_lead_worship": bool(held.get(r.email_address, set()) & {"Worship Leader", "Music Team Leader"}),
+			# Worship leading is for male members.
+			"can_lead_worship": bool(held.get(r.email_address, set()) & {"Worship Leader", "Music Team Leader"})
+			and not lead_not_allowed(r.gender),
 			"is_placeholder": (r.envelope_number or "").startswith("MT-"),
 			"roles": [p.music_team_tag for p in ps],
 			"preferred_role": preferred,
@@ -755,6 +770,65 @@ def mark_alerts_read(names=None):
 	for n in frappe.get_all("Music Team Alert", filters=filters, pluck="name"):
 		frappe.db.set_value("Music Team Alert", n, "is_read", 1, update_modified=False)
 	return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Tab badges: unread alerts per page, plus new sign-ups for leaders. Visiting
+# a page marks its updates seen, which clears its badge.
+# ---------------------------------------------------------------------------
+
+BADGE_TABS = (
+	"/music/lineup", "/music/me", "/music/team", "/music/rotation", "/music/songs",
+	"/music/registrations", "/music/notify", "/music/availability", "/music/profile", "/music/rhythm",
+)
+SIGNUPS_SEEN_KEY = "music_signups_seen"
+
+
+def _tab_of(route):
+	route = (route or "").split("?")[0].rstrip("/")
+	return next((t for t in BADGE_TABS if route == t or route.startswith(t + "/")), None)
+
+
+@frappe.whitelist()
+def get_badges():
+	"""{tab route: count} of updates this user hasn't seen, and the bell's unread total."""
+	perms.require_music_access()
+	user = frappe.session.user
+	counts = {}
+	unread = frappe.get_all("Music Team Alert", filters={"user": user, "is_read": 0}, fields=["route"])
+	for a in unread:
+		t = _tab_of(a.route)
+		if t:
+			counts[t] = counts.get(t, 0) + 1
+	if perms.is_music_leader():
+		seen = frappe.defaults.get_user_default(SIGNUPS_SEEN_KEY, user) or "1900-01-01 00:00:00"
+		n = frappe.db.count("Music Team Registration", {"status": "Pending", "submitted_on": [">", seen]})
+		if n:
+			counts["/music/registrations"] = counts.get("/music/registrations", 0) + n
+	return {"counts": counts, "unread": len(unread)}
+
+
+@frappe.whitelist()
+def mark_seen(route):
+	"""The user opened this page: its alerts count as read and its badge clears."""
+	perms.require_music_access()
+	user = frappe.session.user
+	tab = _tab_of(route)
+	if tab:
+		names = [
+			a.name for a in frappe.get_all(
+				"Music Team Alert", filters={"user": user, "is_read": 0}, fields=["name", "route"]
+			) if _tab_of(a.route) == tab
+		]
+		if names:
+			frappe.db.sql(
+				"update `tabMusic Team Alert` set is_read = 1 where name in %(n)s and user = %(u)s",
+				{"n": names, "u": user},
+			)
+		if tab == "/music/registrations" and perms.is_music_leader():
+			frappe.defaults.set_user_default(SIGNUPS_SEEN_KEY, str(now_datetime()), user)
+		frappe.db.commit()
+	return get_badges()
 
 
 # ---------------------------------------------------------------------------
@@ -1361,7 +1435,10 @@ def get_my_dashboard(member=None):
 		"led_recent": led,
 		"team": team,
 		"unavailability": unav,
-		"all_roles": settings["all_roles"],
+		"all_roles": [
+			r for r in settings["all_roles"]
+			if not (r == perms.LEAD_ROLE and lead_not_allowed(me.get("gender")))
+		],
 	}
 
 
@@ -1430,6 +1507,43 @@ def clear_attendance(member, sunday_date, service_time):
 # ---------------------------------------------------------------------------
 
 
+def placeholder_matches(first_name, nickname=None, exclude=None):
+	"""Placeholder music members (MT-####, no login) who may be this person: their
+	first name or nickname equals the person's first name (any word of it) or
+	nickname. Each comes with roles and upcoming slots."""
+	keys = {w for w in (first_name or "").lower().split() if len(w) >= 2}
+	if (nickname or "").strip():
+		keys.add(nickname.strip().lower())
+	if not keys:
+		return []
+	rows = frappe.db.sql(
+		"""select name, firstname, lastname, nickname, envelope_number, email_address
+		from `tabChurch Member` where envelope_number like 'MT-%%'""",
+		as_dict=True,
+	)
+	out = []
+	today = getdate()
+	for r in rows:
+		if r.name == exclude or (r.email_address and frappe.db.exists("User", r.email_address)):
+			continue
+		names = {(r.nickname or "").strip().lower(), (r.firstname or "").strip().lower()} - {""}
+		if not names & keys:
+			continue
+		slots = frappe.db.sql(
+			"""select sunday_date, service_time, music_role from `tabMinistry Schedule Assignment`
+			where member = %s and sunday_date >= %s order by sunday_date""",
+			(r.name, today), as_dict=True,
+		)
+		out.append({
+			"name": r.name,
+			"full_name": display_name(r.firstname, r.lastname, r.nickname),
+			"envelope_number": r.envelope_number,
+			"roles": frappe.get_all("Music Role Preference", filters={"parent": r.name, "parenttype": "Church Member"}, pluck="music_team_tag"),
+			"upcoming": [{"date": str(x.sunday_date), "service": x.service_time, "role": x.music_role} for x in slots],
+		})
+	return out
+
+
 def _next_placeholder_envelope():
 	last = frappe.db.sql(
 		"""select envelope_number from `tabChurch Member` where envelope_number like 'MT-%%'
@@ -1442,6 +1556,8 @@ def _next_placeholder_envelope():
 def _set_roles(cm, roles, preferred=None):
 	valid = set(frappe.get_all("Music Team Tag", pluck="name"))
 	roles = [r for r in dict.fromkeys(roles or []) if r in valid]
+	if perms.LEAD_ROLE in roles and lead_not_allowed(cm.get("gender")):
+		frappe.throw(f"{perms.LEAD_ROLE} is for male members only.")
 	levels = {p.music_team_tag: p.skill_level for p in cm.music_role_preference or []}
 	keep = [t.music_team_tag for t in cm.music_team_tag or [] if t.music_team_tag in HIDDEN_ROLES | {"Devotion"}]
 	cm.set("music_team_tag", [{"music_team_tag": t} for t in dict.fromkeys(keep + roles)])
@@ -1518,9 +1634,16 @@ def update_music_member(member, patch):
 	perms.require_music_leader()
 	patch = _parse(patch, {}) or {}
 	cm = frappe.get_doc("Church Member", member)
-	for src, dst in (("first_name", "firstname"), ("last_name", "lastname"), ("contact_number", "contact_number")):
+	for src, dst in (("first_name", "firstname"), ("last_name", "lastname"), ("contact_number", "contact_number"), ("nickname", "nickname")):
 		if src in patch:
 			cm.set(dst, (patch[src] or "").strip())
+	if "gender" in patch:
+		if patch["gender"] not in ("", None, "Male", "Female"):
+			frappe.throw("Gender must be Male or Female.")
+		cm.gender = patch["gender"] or ""
+		if lead_not_allowed(cm.gender) and "roles" not in patch:
+			_set_roles(cm, [p.music_team_tag for p in cm.music_role_preference or [] if p.music_team_tag != perms.LEAD_ROLE],
+			           next((p.music_team_tag for p in cm.music_role_preference or [] if p.preferred and p.music_team_tag != perms.LEAD_ROLE), None))
 	if "email" in patch:
 		email = (patch["email"] or "").strip().lower()
 		if email and frappe.db.exists("Church Member", {"email_address": email, "name": ["!=", member]}):
@@ -1532,8 +1655,18 @@ def update_music_member(member, patch):
 		for p in cm.music_role_preference or []:
 			p.preferred = 1 if p.music_team_tag == patch["preferred"] else 0
 	cm.save(ignore_permissions=True)
+	if "nickname" in patch:
+		sync_member_name(member)
 	_emit("roles_updated", {"member": member})
 	return {"ok": True}
+
+
+def sync_member_name(member):
+	"""Refresh the display name stored on this member's assignments."""
+	frappe.db.sql(
+		"update `tabMinistry Schedule Assignment` set member_name = %s where member = %s",
+		(_full_name(member), member),
+	)
 
 
 @frappe.whitelist()
@@ -1604,9 +1737,11 @@ def merge_music_member(source, target):
 	                           [p.music_team_tag for p in src.music_role_preference or []]))
 	preferred = next((p.music_team_tag for p in tgt.music_role_preference or [] if p.preferred), None) or \
 		next((p.music_team_tag for p in src.music_role_preference or [] if p.preferred), None)
-	for f in ("email_address", "contact_number", "birthday"):
+	for f in ("email_address", "contact_number", "birthday", "nickname", "gender"):
 		if not tgt.get(f) and src.get(f):
 			tgt.set(f, src.get(f))
+	if lead_not_allowed(tgt.get("gender")):
+		roles = [r for r in roles if r != perms.LEAD_ROLE]
 	_set_roles(tgt, roles, preferred)
 	tgt.save(ignore_permissions=True)
 	# Move links, then drop the placeholder.
@@ -1619,11 +1754,8 @@ def merge_music_member(source, target):
 	):
 		if frappe.db.has_column(doctype, field):
 			frappe.db.sql(f"update `tab{doctype}` set `{field}` = %s where `{field}` = %s", (target, source))
-	frappe.db.sql(
-		"update `tabMinistry Schedule Assignment` set member_name = %s where member = %s",
-		(((tgt.firstname or "") + " " + (tgt.lastname or "")).strip() or target, target),
-	)
 	frappe.delete_doc("Church Member", source, ignore_permissions=True, force=True)
+	sync_member_name(target)
 	_emit("roles_updated", {"member": target})
 	return {"ok": True, "member": target}
 
@@ -1646,6 +1778,8 @@ def set_music_role(member, role, enabled):
 		frappe.throw("Only music team members can be given this role.")
 	if not m["user"]:
 		frappe.throw(f"{m['full_name']} needs a login first. Invite them from Team & KPIs.")
+	if role == "Worship Leader" and cint(enabled) and lead_not_allowed(m.get("gender")):
+		frappe.throw("Worship leading is for male members only.")
 	user = frappe.get_doc("User", m["user"])
 	have = {r.role for r in user.roles or []}
 	if cint(enabled):

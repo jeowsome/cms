@@ -3,9 +3,13 @@ import { RouterLink, useRoute } from "vue-router";
 import { useScroll } from "@vueuse/core";
 import { onMounted, ref, watch, computed } from "vue";
 import { useSessionStore } from "@/stores/session";
+import { useMusicBadges } from "@/stores/musicBadges";
 
 const route = useRoute();
 const session = useSessionStore();
+// Music pages' "new update" counts (the music header keeps them fresh).
+const badges = useMusicBadges();
+const badgeOf = (to) => (to.startsWith("/music/") && session.hasMusicAccess ? badges.count(to) : 0);
 const scrollArea = ref(null);
 const isVisible = ref(true); // start visible so they aren't confused
 
@@ -126,6 +130,7 @@ ICONS.chart = "M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 
         </svg>
         <span class="text-[11px] leading-none" :class="isActive(item.to, item.exclude) ? 'font-bold' : 'font-medium'">{{ item.label }}</span>
         <span v-if="isActive(item.to, item.exclude)" class="absolute top-0 h-[3px] w-8 rounded-b-full" :class="activeDot" />
+        <span v-if="badgeOf(item.to) && !isActive(item.to, item.exclude)" class="absolute left-1/2 top-1.5 ml-1.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-[18px] text-white">{{ badgeOf(item.to) > 9 ? "9+" : badgeOf(item.to) }}</span>
       </RouterLink>
       <button
         v-if="moreItems.length"

@@ -45,10 +45,12 @@ def get_list(year=None):
 				"envelope_count", "items_value", "tally_total", "difference", "remarks", "journal_entry"],
 		order_by="collection_date desc, name desc",
 	)
+	# Submitted and draft counts, kept apart (docstatus) so drafts can be shown
+	# without being mistaken for the submitted total.
 	by_month = frappe.db.sql(
-		"""select e.month, e.mode, sum(e.amount) amount, count(*) entries
+		"""select e.month, e.mode, w.docstatus, sum(e.amount) amount, count(*) entries
 		from `tabWhite Gift Entry` e join `tabWhite Gift` w on w.name = e.parent and e.parenttype = 'White Gift'
-		where w.docstatus = 1 and w.collection_year = %s group by e.month, e.mode""",
+		where w.docstatus < 2 and w.collection_year = %s group by e.month, e.mode, w.docstatus""",
 		year, as_dict=True,
 	)
 	return {

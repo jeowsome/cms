@@ -6,6 +6,9 @@ export const useSessionStore = defineStore("session", () => {
   const user = ref(null);
   const roles = ref([]);
   const churchMember = ref(null);
+  // Nickname (or name) and photo shown in the music header.
+  const displayName = ref(null);
+  const userImage = ref(null);
   // Set when the Administrator is viewing the app as this account.
   const impersonatedBy = ref(null);
   const tempPasswordPending = ref(false);
@@ -58,6 +61,8 @@ export const useSessionStore = defineStore("session", () => {
     // The Administrator viewing as someone isn't made to change their password.
     tempPasswordPending.value = !!r.temp_password_pending && !r.impersonated_by;
     churchMember.value = r.church_member || null;
+    displayName.value = r.display_name || null;
+    userImage.value = r.user_image || null;
     impersonatedBy.value = r.impersonated_by || null;
     flags.value = {
       is_admin: !!r.is_admin,
@@ -79,6 +84,8 @@ export const useSessionStore = defineStore("session", () => {
     user.value = "Guest";
     roles.value = [];
     churchMember.value = null;
+    displayName.value = null;
+    userImage.value = null;
     impersonatedBy.value = null;
     tempPasswordPending.value = false;
     flags.value = {
@@ -148,7 +155,7 @@ export const useSessionStore = defineStore("session", () => {
   }
 
   return {
-    user, roles, churchMember, impersonatedBy, tempPasswordPending, ready, flags,
+    user, roles, churchMember, displayName, userImage, impersonatedBy, tempPasswordPending, ready, flags,
     isGuest, isAdmin, isFinance, isLeader, isWorshipLeader, isMusicMember,
     isMemberOnly, hasMusicAccess, hasFinanceAccess, hasDonationAccess, isDonationAdmin,
     isPastor, hasPlanningAccess, isPlanningAdmin,

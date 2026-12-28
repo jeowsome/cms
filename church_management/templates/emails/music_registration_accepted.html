@@ -21,6 +21,8 @@
         <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:18px 20px;">
           <div style="font-size:10px;font-weight:900;letter-spacing:0.2em;text-transform:uppercase;color:#6b7280;margin-bottom:4px;">Email</div>
           <div style="font-size:15px;color:#111827;font-weight:600;margin-bottom:14px;">{{ email }}</div>
+          {% if username %}<div style="font-size:10px;font-weight:900;letter-spacing:0.2em;text-transform:uppercase;color:#6b7280;margin-bottom:4px;">Or sign in with username</div>
+          <div style="font-size:15px;color:#111827;font-weight:600;margin-bottom:14px;">{{ username }} <span style="font-weight:400;color:#6b7280;font-size:12px;">(change it in My profile)</span></div>{% endif %}
           <div style="font-size:10px;font-weight:900;letter-spacing:0.2em;text-transform:uppercase;color:#6b7280;margin-bottom:4px;">Temporary password</div>
           <div style="font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:18px;color:#9f1239;font-weight:700;letter-spacing:0.06em;">{{ temp_password }}</div>
         </div>

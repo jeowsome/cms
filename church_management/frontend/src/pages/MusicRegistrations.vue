@@ -1,6 +1,6 @@
 <script setup>
 import MusicHeader from "@/components/MusicHeader.vue";
-import { ref, computed, onMounted, onBeforeUnmount } from "vue";
+import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { call } from "@/composables/useFrappeApi";
 import { useRealtime } from "@/composables/useRealtime";
 import { useSessionStore } from "@/stores/session";
@@ -79,6 +79,7 @@ async function saveEdit() {
     const patch = {
       first_name: draft.value.first_name,
       last_name: draft.value.last_name,
+      nickname: draft.value.nickname || "",
       email: draft.value.email,
       contact_number: draft.value.contact_number,
       birthday: draft.value.birthday,
@@ -99,14 +100,51 @@ async function saveEdit() {
 
 const lastAcceptedEmail = ref("");
 
+// A male registrant who ticked Worship Lead can be made a Worship Leader on
+// approval (ticked by default; the leader can untick it).
+// Placeholder (MT-####) put on a lineup before this person signed up: accepting
+// can merge it into their record so the schedule follows them.
+// null = the leader hasn't decided yet; "" = not them; otherwise the placeholder.
+const mergeWith = ref(null);
+const chosenPlaceholder = computed(() =>
+  (selected.value?.placeholder_matches || []).find((p) => p.name === mergeWith.value) || null
+);
+const offerLead = computed(() =>
+  selected.value?.gender === "Male" &&
+  ((selected.value?.skills || []).includes("Worship Lead") || (chosenPlaceholder.value?.roles || []).includes("Worship Lead"))
+);
+const grantLead = ref(true);
+watch(() => selected.value?.name, () => {
+  grantLead.value = true;
+  // Never pre-selected: reconciling is the leader's call.
+  mergeWith.value = (selected.value?.placeholder_matches || []).length ? null : "";
+});
+const needsMergeChoice = computed(() => mergeWith.value === null);
+const fmtShort = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
 async function accept() {
-  if (!confirm(`Accept ${selected.value.first_name} ${selected.value.last_name}? This creates a user account and emails a temporary password.`)) return;
+  if (needsMergeChoice.value) {
+    actionMsg.value = "Choose whether this person is one of the placeholders on the lineup first.";
+    return;
+  }
+  const who = `${selected.value.first_name} ${selected.value.last_name}`;
+  const merge = chosenPlaceholder.value
+    ? `\n\nThe placeholder “${chosenPlaceholder.value.full_name}” (${chosenPlaceholder.value.envelope_number}) will be merged into their record: its ${chosenPlaceholder.value.upcoming.length} upcoming slot(s), roles and history move over and the placeholder is removed. This can't be undone.`
+    : "";
+  if (!confirm(`Accept ${who}? This creates a user account and emails a temporary password.${merge}`)) return;
   acting.value = true;
   actionMsg.value = "";
   try {
-    await call("church_management.api.music_team.accept_registration", { name: selected.value.name });
+    const r = await call("church_management.api.music_team.accept_registration", {
+      name: selected.value.name,
+      make_worship_leader: offerLead.value && grantLead.value ? 1 : 0,
+      merge_placeholder: chosenPlaceholder.value?.name || "",
+    });
     lastAcceptedEmail.value = selected.value.email;
-    actionMsg.value = "Accepted. Acceptance email sent.";
+    actionMsg.value = "Accepted"
+      + (mergeWith.value ? ", placeholder merged" : "")
+      + (r?.worship_leader ? " and made a Worship Leader" : "")
+      + ". Acceptance email sent.";
     await load();
   } catch (e) {
     actionMsg.value = e.message;
@@ -249,7 +287,7 @@ async function logout() { await session.logout(); router.replace("/login"); }
           <div class="px-6 py-5 border-b border-ink-100 flex items-center justify-between">
             <div>
               <div class="text-[10px] font-black uppercase tracking-widest text-rose-700">{{ selected.name }}</div>
-              <div class="font-display font-bold text-xl text-ink-900 mt-0.5">{{ selected.first_name }} {{ selected.last_name }}</div>
+              <div class="font-display font-bold text-xl text-ink-900 mt-0.5">{{ selected.first_name }} {{ selected.last_name }}<span v-if="selected.nickname" class="ml-2 text-base font-semibold text-ink-500">“{{ selected.nickname }}”</span></div>
             </div>
             <button v-if="selected.status === 'Pending' && !editing" @click="startEdit"
               class="text-[11px] font-semibold text-rose-700 hover:underline">Edit</button>
@@ -402,6 +440,8 @@ async function logout() { await session.logout(); router.replace("/login"); }
                   <input v-model="draft.first_name" class="w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm" /></div>
                 <div><label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1">Last name</label>
                   <input v-model="draft.last_name" class="w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm" /></div>
+                <div class="col-span-2"><label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1">Nickname</label>
+                  <input v-model="draft.nickname" maxlength="30" placeholder="Helps find their placeholder on the lineup" class="w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm" /></div>
                 <div><label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1">Email</label>
                   <input v-model="draft.email" class="w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm" /></div>
                 <div><label class="block text-[10px] font-black uppercase tracking-widest text-ink-700 mb-1">Contact number</label>
@@ -434,15 +474,48 @@ async function logout() { await session.logout(); router.replace("/login"); }
             <div v-if="actionMsg" class="text-sm rounded-lg px-4 py-2"
               :class="actionMsg.toLowerCase().includes('accept') ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'">
               <div>{{ actionMsg }}</div>
-              <RouterLink v-if="actionMsg.toLowerCase().includes('accept')" to="/admin/roles"
+              <RouterLink v-if="actionMsg.toLowerCase().includes('accept') && session.isAdmin" to="/music/team"
                 class="inline-block mt-1 text-[11px] font-bold text-emerald-800 hover:underline">
-                Open role assignments to add Worship Leader / extra roles →
+                Leader roles are in Team &amp; KPIs →
               </RouterLink>
             </div>
 
+            <div v-if="!editing && selected.status === 'Pending' && selected.placeholder_matches?.length"
+              class="rounded-xl bg-violet-50 px-4 py-3 ring-1 ring-violet-200">
+              <p class="text-sm font-bold text-ink-900">Already on a lineup under a placeholder? <span class="text-rose-600">*</span></p>
+              <p class="text-[12px] text-ink-600">Decide before accepting. If you pick a placeholder, accepting moves its schedule, roles and history to this person's record and removes the placeholder.</p>
+              <div class="mt-2 space-y-1.5">
+                <label v-for="p in selected.placeholder_matches" :key="p.name"
+                  class="flex cursor-pointer items-start gap-2.5 rounded-lg bg-white px-3 py-2 ring-1"
+                  :class="mergeWith === p.name ? 'ring-violet-400' : 'ring-violet-100'">
+                  <input v-model="mergeWith" type="radio" :value="p.name" class="mt-1 accent-violet-700" />
+                  <span class="min-w-0 text-sm">
+                    <span class="font-semibold text-ink-900">{{ p.full_name }}</span>
+                    <span class="ml-1 font-mono text-[10px] text-ink-400">{{ p.envelope_number }}</span>
+                    <span class="block text-[11px] text-ink-500">
+                      {{ p.roles.join(" · ") || "No roles" }}
+                      <template v-if="p.upcoming.length"> — {{ p.upcoming.length }} upcoming: {{ p.upcoming.slice(0, 3).map((u) => `${fmtShort(u.date)} ${u.service} ${u.role}`).join(", ") }}{{ p.upcoming.length > 3 ? "…" : "" }}</template>
+                    </span>
+                  </span>
+                </label>
+                <label class="flex cursor-pointer items-center gap-2.5 px-3 py-1 text-sm text-ink-600">
+                  <input v-model="mergeWith" type="radio" value="" class="accent-violet-700" /> Not them — keep the placeholder
+                </label>
+              </div>
+            </div>
+
+            <label v-if="!editing && selected.status === 'Pending' && offerLead"
+              class="flex items-start gap-3 rounded-xl bg-amber-50 px-4 py-3 ring-1 ring-amber-200 cursor-pointer">
+              <input v-model="grantLead" type="checkbox" class="mt-0.5 h-4 w-4 accent-rose-700" />
+              <span class="text-sm">
+                <span class="block font-bold text-ink-900">Also make him a Worship Leader</span>
+                <span class="block text-[12px] text-ink-600">{{ (selected.skills || []).includes("Worship Lead") ? "He asked to lead worship." : "His placeholder is scheduled to lead worship." }} Untick if he isn't ready yet. Only the Administrator can take the role away later.</span>
+              </span>
+            </label>
+
             <!-- Actions -->
             <div v-if="!editing && selected.status === 'Pending'" class="flex flex-col sm:flex-row gap-2 pt-3 border-t border-ink-100">
-              <button @click="accept" :disabled="acting"
+              <button @click="accept" :disabled="acting || needsMergeChoice" :title="needsMergeChoice ? 'Decide about the placeholder first' : ''"
                 class="flex-1 px-5 py-3 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50">
                 Accept &amp; create account
               </button>
