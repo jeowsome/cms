@@ -4,6 +4,8 @@ import { useQuery } from "@pinia/colada";
 import { call } from "@/composables/useFrappeApi";
 import PageHeader from "@/components/PageHeader.vue";
 import AppButton from "@/components/AppButton.vue";
+import PurposeCombobox from "@/components/PurposeCombobox.vue";
+import SearchSelect from "@/components/SearchSelect.vue";
 import CurrencyDisplay from "@/components/CurrencyDisplay.vue";
 
 const API = "church_management.api.finance.";
@@ -166,9 +168,7 @@ function ageClass(d) {
       <div class="bg-white rounded-2xl border border-gray-100 p-4">
         <div class="flex items-center justify-between gap-2 mb-3">
           <h3 class="text-sm font-bold text-gray-900">History</h3>
-          <select v-model="selected" class="cm-field cm-select max-w-xs">
-            <option v-for="c in creditors || []" :key="c.name" :value="c.name">{{ c.name }}</option>
-          </select>
+          <SearchSelect v-model="selected" :options="(creditors || []).map((c) => ({ value: c.name, label: c.name }))" placeholder="Search creditors" :clearable="false" class="w-full max-w-xs" />
         </div>
         <p v-if="!history?.rows?.length" class="text-sm text-gray-400">Nothing recorded for this creditor yet.</p>
         <table v-else class="w-full text-xs">
@@ -210,10 +210,7 @@ function ageClass(d) {
             </div>
             <div>
               <label class="block text-[11px] font-semibold text-gray-500 uppercase mb-1">Paid from (account) <span class="text-red-500">*</span></label>
-              <select v-model="reimb.source_account" class="cm-field cm-select">
-                <option value="">Select account…</option>
-                <option v-for="a in accounts || []" :key="a.name" :value="a.name">{{ a.account_name || a.name }}</option>
-              </select>
+              <SearchSelect v-model="reimb.source_account" :options="(accounts || []).map((a) => ({ value: a.name, label: a.account_name || a.name, hint: a.account_name ? a.name : '' }))" placeholder="Select account…" />
             </div>
             <div><label class="block text-[11px] font-semibold text-gray-500 uppercase mb-1">Received by (their side) <span class="text-red-500">*</span></label><input v-model="reimb.received_by" class="cm-field" /></div>
             <div>
@@ -246,19 +243,16 @@ function ageClass(d) {
         <div class="relative bg-white rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-md p-5 space-y-3">
           <h3 class="text-base font-bold">Expense a creditor paid for us</h3>
           <p class="text-xs text-gray-500">For something that is not on a monthly disbursement. (If it is on a month, open that line and claim it as “Paid by a creditor” instead.)</p>
-          <select v-model="direct.creditor" class="cm-field cm-select">
-            <option value="">Creditor…</option>
-            <option v-for="c in creditors || []" :key="c.name" :value="c.name">{{ c.name }}</option>
-          </select>
+          <SearchSelect v-model="direct.creditor" :options="(creditors || []).map((c) => ({ value: c.name, label: c.name }))" placeholder="Creditor…" />
           <input v-model="direct.description" class="cm-field" placeholder="What was it for?" />
           <div class="grid grid-cols-2 gap-2">
             <input v-model="direct.posting_date" type="date" class="cm-field" />
             <input v-model.number="direct.amount" type="number" min="0" step="0.01" class="cm-field text-right" placeholder="Amount" />
           </div>
-          <div class="grid grid-cols-3 gap-2">
-            <select v-model="direct.fund" class="cm-field cm-select"><option v-for="f in ['General', 'Mission', 'Benevolence', 'White Gift']" :key="f">{{ f }}</option></select>
-            <select v-model="direct.purpose" class="cm-field cm-select"><option value="">Purpose…</option><option v-for="p in purposes || []" :key="p.name" :value="p.name">{{ p.name }}</option></select>
-            <select v-model="direct.department" class="cm-field cm-select"><option value="">Department…</option><option v-for="d in departments || []" :key="d.name" :value="d.name">{{ d.name }}</option></select>
+          <PurposeCombobox v-model="direct.purpose" :options="purposes || []" placeholder="Purpose…" />
+          <div class="grid grid-cols-2 gap-2">
+            <SearchSelect v-model="direct.fund" :options="['General', 'Mission', 'Benevolence', 'White Gift'].map((f) => ({ value: f, label: f }))" placeholder="Fund" :clearable="false" />
+            <SearchSelect v-model="direct.department" :options="(departments || []).map((d) => ({ value: d.name, label: d.name }))" placeholder="Department…" />
           </div>
           <input v-model="direct.reference" class="cm-field" placeholder="Receipt / reference (optional)" />
           <div class="flex gap-2">

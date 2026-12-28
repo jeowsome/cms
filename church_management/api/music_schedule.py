@@ -1635,8 +1635,9 @@ def clear_attendance(member, sunday_date, service_time):
 
 def placeholder_matches(first_name, nickname=None, exclude=None):
 	"""Placeholder music members (MT-####, no login) who may be this person: their
-	first name or nickname equals the person's first name (any word of it) or
-	nickname. Each comes with roles and upcoming slots."""
+	first name or nickname equals, or is the start of, the person's first name
+	(any word of it) or nickname ("Ben" for Benjamin). Each comes with roles
+	and upcoming slots."""
 	keys = {w for w in (first_name or "").lower().split() if len(w) >= 2}
 	if (nickname or "").strip():
 		keys.add(nickname.strip().lower())
@@ -1653,7 +1654,7 @@ def placeholder_matches(first_name, nickname=None, exclude=None):
 		if r.name == exclude or (r.email_address and frappe.db.exists("User", r.email_address)):
 			continue
 		names = {(r.nickname or "").strip().lower(), (r.firstname or "").strip().lower()} - {""}
-		if not names & keys:
+		if not any(n == k or (min(len(n), len(k)) >= 3 and (k.startswith(n) or n.startswith(k))) for n in names for k in keys):
 			continue
 		slots = frappe.db.sql(
 			"""select sunday_date, service_time, music_role from `tabMinistry Schedule Assignment`

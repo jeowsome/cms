@@ -104,8 +104,12 @@ const lastAcceptedEmail = ref("");
 // approval (ticked by default; the leader can untick it).
 // Placeholder (MT-####) put on a lineup before this person signed up: accepting
 // can merge it into their record so the schedule follows them.
-// null = the leader hasn't decided yet; "" = not them; otherwise the placeholder.
+// null = the leader hasn't decided yet; "" = not them; NEW = no church record,
+// create a new music member; otherwise the placeholder. With no matched church
+// record the chosen placeholder becomes the person's record.
+const NEW = "__new__";
 const mergeWith = ref(null);
+const unmatched = computed(() => !selected.value?.matched_church_member);
 const chosenPlaceholder = computed(() =>
   (selected.value?.placeholder_matches || []).find((p) => p.name === mergeWith.value) || null
 );
@@ -117,20 +121,27 @@ const grantLead = ref(true);
 watch(() => selected.value?.name, () => {
   grantLead.value = true;
   // Never pre-selected: reconciling is the leader's call.
-  mergeWith.value = (selected.value?.placeholder_matches || []).length ? null : "";
+  mergeWith.value = (selected.value?.placeholder_matches || []).length || !selected.value?.matched_church_member ? null : "";
 });
 const needsMergeChoice = computed(() => mergeWith.value === null);
 const fmtShort = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 async function accept() {
   if (needsMergeChoice.value) {
-    actionMsg.value = "Choose whether this person is one of the placeholders on the lineup first.";
+    actionMsg.value = unmatched.value
+      ? "Pick their placeholder, or choose New music member, first."
+      : "Choose whether this person is one of the placeholders on the lineup first.";
     return;
   }
   const who = `${selected.value.first_name} ${selected.value.last_name}`;
-  const merge = chosenPlaceholder.value
-    ? `\n\nThe placeholder “${chosenPlaceholder.value.full_name}” (${chosenPlaceholder.value.envelope_number}) will be merged into their record: its ${chosenPlaceholder.value.upcoming.length} upcoming slot(s), roles and history move over and the placeholder is removed. This can't be undone.`
-    : "";
+  const p = chosenPlaceholder.value;
+  const merge = p && unmatched.value
+    ? `\n\nThe placeholder “${p.full_name}” (${p.envelope_number}) becomes their record: it takes their name, contact details and login, and keeps its ${p.upcoming.length} upcoming slot(s).`
+    : p
+      ? `\n\nThe placeholder “${p.full_name}” (${p.envelope_number}) will be merged into their record: its ${p.upcoming.length} upcoming slot(s), roles and history move over and the placeholder is removed. This can't be undone.`
+      : mergeWith.value === NEW
+        ? "\n\nThey have no church record yet, so a new music member record is created (MT- number in place of an envelope)."
+        : "";
   if (!confirm(`Accept ${who}? This creates a user account and emails a temporary password.${merge}`)) return;
   acting.value = true;
   actionMsg.value = "";
@@ -139,10 +150,11 @@ async function accept() {
       name: selected.value.name,
       make_worship_leader: offerLead.value && grantLead.value ? 1 : 0,
       merge_placeholder: chosenPlaceholder.value?.name || "",
+      create_member: mergeWith.value === NEW ? 1 : 0,
     });
     lastAcceptedEmail.value = selected.value.email;
     actionMsg.value = "Accepted"
-      + (mergeWith.value ? ", placeholder merged" : "")
+      + (mergeWith.value === NEW ? ", new music member created" : mergeWith.value ? (unmatched.value ? ", placeholder became their record" : ", placeholder merged") : "")
       + (r?.worship_leader ? " and made a Worship Leader" : "")
       + ". Acceptance email sent.";
     await load();
@@ -427,7 +439,7 @@ async function logout() { await session.logout(); router.replace("/login"); }
                     <p class="mt-2 text-ink-500">Or use <strong>Edit</strong> above to set the matched record by envelope number.</p>
                   </template>
                   <template v-else>
-                    No Church Member matched yet. Use <strong>Edit</strong> above to set the matched record by envelope number.
+                    No Church Member matched yet. If they have an envelope number, use <strong>Edit</strong> above to set it. If not, choose their record below.
                   </template>
                 </div>
               </div>
@@ -480,10 +492,16 @@ async function logout() { await session.logout(); router.replace("/login"); }
               </RouterLink>
             </div>
 
-            <div v-if="!editing && selected.status === 'Pending' && selected.placeholder_matches?.length"
+            <div v-if="!editing && selected.status === 'Pending' && (selected.placeholder_matches?.length || unmatched)"
               class="rounded-xl bg-violet-50 px-4 py-3 ring-1 ring-violet-200">
-              <p class="text-sm font-bold text-ink-900">Already on a lineup under a placeholder? <span class="text-rose-600">*</span></p>
-              <p class="text-[12px] text-ink-600">Decide before accepting. If you pick a placeholder, accepting moves its schedule, roles and history to this person's record and removes the placeholder.</p>
+              <template v-if="unmatched">
+                <p class="text-sm font-bold text-ink-900">No church record yet: which record should they get? <span class="text-rose-600">*</span></p>
+                <p class="text-[12px] text-ink-600">For someone without an envelope number (new to the church, or baptised elsewhere). If they're on a lineup under a placeholder, pick it: it becomes their record and keeps its slots. Otherwise create a new music member.</p>
+              </template>
+              <template v-else>
+                <p class="text-sm font-bold text-ink-900">Already on a lineup under a placeholder? <span class="text-rose-600">*</span></p>
+                <p class="text-[12px] text-ink-600">Decide before accepting. If you pick a placeholder, accepting moves its schedule, roles and history to this person's record and removes the placeholder.</p>
+              </template>
               <div class="mt-2 space-y-1.5">
                 <label v-for="p in selected.placeholder_matches" :key="p.name"
                   class="flex cursor-pointer items-start gap-2.5 rounded-lg bg-white px-3 py-2 ring-1"
@@ -498,7 +516,15 @@ async function logout() { await session.logout(); router.replace("/login"); }
                     </span>
                   </span>
                 </label>
-                <label class="flex cursor-pointer items-center gap-2.5 px-3 py-1 text-sm text-ink-600">
+                <label v-if="unmatched" class="flex cursor-pointer items-start gap-2.5 rounded-lg bg-white px-3 py-2 ring-1"
+                  :class="mergeWith === NEW ? 'ring-violet-400' : 'ring-violet-100'">
+                  <input v-model="mergeWith" type="radio" :value="NEW" class="mt-1 accent-violet-700" />
+                  <span class="text-sm">
+                    <span class="font-semibold text-ink-900">New music member</span>
+                    <span class="block text-[11px] text-ink-500">No envelope number yet; they get an MT- number until they have one.</span>
+                  </span>
+                </label>
+                <label v-else class="flex cursor-pointer items-center gap-2.5 px-3 py-1 text-sm text-ink-600">
                   <input v-model="mergeWith" type="radio" value="" class="accent-violet-700" /> Not them — keep the placeholder
                 </label>
               </div>
@@ -515,7 +541,7 @@ async function logout() { await session.logout(); router.replace("/login"); }
 
             <!-- Actions -->
             <div v-if="!editing && selected.status === 'Pending'" class="flex flex-col sm:flex-row gap-2 pt-3 border-t border-ink-100">
-              <button @click="accept" :disabled="acting || needsMergeChoice" :title="needsMergeChoice ? 'Decide about the placeholder first' : ''"
+              <button @click="accept" :disabled="acting || needsMergeChoice" :title="needsMergeChoice ? (unmatched ? 'Choose their record first' : 'Decide about the placeholder first') : ''"
                 class="flex-1 px-5 py-3 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50">
                 Accept &amp; create account
               </button>

@@ -3,6 +3,8 @@ import { computed, ref } from "vue";
 import { useQuery } from "@pinia/colada";
 import { call } from "@/composables/useFrappeApi";
 import AppButton from "@/components/AppButton.vue";
+import PurposeCombobox from "@/components/PurposeCombobox.vue";
+import SearchSelect from "@/components/SearchSelect.vue";
 
 const props = defineProps({
   isOpen: { type: Boolean, default: false },
@@ -100,10 +102,7 @@ async function saveItem() {
           <div class="flex-1 p-5 space-y-4 overflow-y-auto max-h-[70vh]">
             <div>
               <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Worker *</label>
-              <select v-model="form.worker" class="cm-field cm-select">
-                 <option value="">Select Worker</option>
-                 <option v-for="w in workers" :key="w.name" :value="w.name">{{ w.full_name }}</option>
-              </select>
+              <SearchSelect v-model="form.worker" :options="(workers || []).map((w) => ({ value: w.name, label: w.full_name || w.name }))" placeholder="Search workers" />
             </div>
 
             <div>
@@ -113,33 +112,21 @@ async function saveItem() {
 
             <div>
               <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Purpose</label>
-              <select v-model="form.purpose" class="cm-field cm-select">
-                <option value="">Select Purpose</option>
-                <option v-for="p in purposes" :key="p.name" :value="p.name">{{ p.name || p.description }}</option>
-              </select>
+              <PurposeCombobox v-model="form.purpose" :options="purposes || []" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Department <span class="normal-case font-normal text-gray-400">(blank = worker's default)</span></label>
-              <select v-model="form.department" class="cm-field cm-select">
-                <option value="">Select Department</option>
-                <option v-for="d in departments" :key="d.name" :value="d.name">{{ d.name }}</option>
-              </select>
+              <SearchSelect v-model="form.department" :options="(departments || []).map((d) => ({ value: d.name, label: d.name }))" placeholder="Search departments" />
             </div>
 
             <div>
               <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Source</label>
-              <select v-model="form.source" class="cm-field cm-select">
-                <option value="">Select Source</option>
-                <option v-for="a in accounts" :key="a.name" :value="a.name">{{ a.account_name || a.name }}</option>
-              </select>
+              <SearchSelect v-model="form.source" :options="(accounts || []).map((a) => ({ value: a.name, label: a.account_name || a.name, hint: a.account_name ? a.name : '' }))" placeholder="Search accounts" />
             </div>
 
             <div>
               <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Is Planned</label>
-              <select v-model="form.is_planned" class="cm-field cm-select">
-                <option :value="1">Yes</option>
-                <option :value="0">No</option>
-              </select>
+              <div class="grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1" role="radiogroup" aria-label="Is planned"><button v-for="o in [{ v: 1, l: 'Yes' }, { v: 0, l: 'No' }]" :key="o.v" type="button" role="radio" :aria-checked="Number(form.is_planned) === o.v" class="rounded-lg py-2 text-sm font-semibold transition" :class="Number(form.is_planned) === o.v ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'" @click="form.is_planned = o.v">{{ o.l }}</button></div>
             </div>
           </div>
 

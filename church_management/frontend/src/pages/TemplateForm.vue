@@ -5,6 +5,8 @@ import { useQuery } from "@pinia/colada";
 import { call } from "@/composables/useFrappeApi";
 import PageHeader from "@/components/PageHeader.vue";
 import AppButton from "@/components/AppButton.vue";
+import PurposeCombobox from "@/components/PurposeCombobox.vue";
+import SearchSelect from "@/components/SearchSelect.vue";
 import CurrencyDisplay from "@/components/CurrencyDisplay.vue";
 
 const route = useRoute();
@@ -230,10 +232,7 @@ async function save() {
           </div>
           <div>
             <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Company *</label>
-            <select v-model="form.company" class="cm-field cm-select">
-              <option value="" disabled>Select company</option>
-              <option v-for="c in companies" :key="c.name" :value="c.name">{{ c.name }}</option>
-            </select>
+            <SearchSelect v-model="form.company" :options="(companies || []).map((c) => ({ value: c.name, label: c.name }))" placeholder="Select company" :clearable="false" />
           </div>
           <div class="rounded-xl bg-gray-50/70 px-3.5 py-2.5">
             <p class="text-[10px] font-medium text-gray-400 uppercase tracking-wider">Weekly total</p>
@@ -284,14 +283,7 @@ async function save() {
             :class="s.nameField === 'description' ? 'sm:grid-cols-[1fr_1fr_1fr_8rem_1fr_2.25rem]' : 'sm:grid-cols-[1fr_1fr_8rem_1fr_2.25rem]'"
           >
             <!-- worker select or description input -->
-            <select
-              v-if="s.nameField === 'worker'"
-              v-model="row.worker"
-              class="cm-field cm-select col-span-2 sm:col-span-1"
-            >
-              <option value="">{{ s.namePlaceholder }}…</option>
-              <option v-for="w in workers" :key="w.name" :value="w.name">{{ w.full_name || w.name }}</option>
-            </select>
+            <SearchSelect v-if="s.nameField === 'worker'" v-model="row.worker" :options="(workers || []).map((w) => ({ value: w.name, label: w.full_name || w.name }))" :placeholder="`${s.namePlaceholder}…`" class="col-span-2 sm:col-span-1" />
             <input
               v-else
               v-model="row.description"
@@ -300,15 +292,9 @@ async function save() {
               class="cm-field col-span-2 sm:col-span-1"
             />
 
-            <select v-model="row.purpose" class="cm-field cm-select">
-              <option value="">Purpose…</option>
-              <option v-for="p in purposes" :key="p.name" :value="p.name">{{ p.name }}</option>
-            </select>
+            <PurposeCombobox v-model="row.purpose" :options="purposes || []" placeholder="Purpose…" />
 
-            <select v-if="s.nameField === 'description'" v-model="row.department" class="cm-field cm-select">
-              <option value="">Department…</option>
-              <option v-for="d in departments" :key="d.name" :value="d.name">{{ d.name }}</option>
-            </select>
+            <SearchSelect v-if="s.nameField === 'description'" v-model="row.department" :options="(departments || []).map((d) => ({ value: d.name, label: d.name }))" placeholder="Department…" />
 
             <input
               v-model.number="row.amount"
@@ -316,10 +302,7 @@ async function save() {
               class="cm-field text-right tabular font-medium"
             />
 
-            <select v-model="row.source" class="cm-field cm-select hidden sm:block">
-              <option value="">Source…</option>
-              <option v-for="a in accounts" :key="a.name" :value="a.name">{{ a.account_name || a.name }}</option>
-            </select>
+            <SearchSelect v-model="row.source" :options="(accounts || []).map((a) => ({ value: a.name, label: a.account_name || a.name, hint: a.account_name ? a.name : '' }))" placeholder="Source…" class="hidden sm:block" />
 
             <button
               class="h-11 w-9 flex items-center justify-center rounded-lg text-gray-300 hover:text-red-600 hover:bg-red-50 transition-colors justify-self-end"

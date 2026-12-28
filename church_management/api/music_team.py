@@ -559,7 +559,7 @@ def list_registrations(status=None):
 		r["suggested_members"] = [] if r["matched_church_member"] or r["status"] != "Pending" else _suggest_members(r)
 		# Placeholders (MT-####) already on the lineup who may be this person;
 		# accepting can merge one into the matched record.
-		r["placeholder_matches"] = [] if r["status"] != "Pending" or not r["matched_church_member"] else ms_placeholder_matches(
+		r["placeholder_matches"] = [] if r["status"] != "Pending" else ms_placeholder_matches(
 			r["first_name"], r.get("nickname"), exclude=r["matched_church_member"]
 		)
 		if r["matched_church_member"]:
@@ -642,12 +642,16 @@ def update_registration(name, patch):
 
 
 @frappe.whitelist()
-def accept_registration(name, make_worship_leader=0, merge_placeholder=None):
+def accept_registration(name, make_worship_leader=0, merge_placeholder=None, create_member=0):
 	"""Accept a sign-up: link it to its Church Member, give them a login, and
 	(when the leader ticks it) make a male registrant who asked to lead worship
 	a Worship Leader straight away. `merge_placeholder` folds a placeholder
 	music member (MT-####, e.g. one put on a lineup before they signed up) into
-	the matched record, schedule and all."""
+	the matched record, schedule and all.
+
+	Someone with no church record (no envelope yet, e.g. new to the church):
+	the chosen placeholder becomes their record, or with create_member=1 a new
+	music member is created with the next MT- number."""
 	_require_leader()
 	doc = frappe.get_doc("Music Team Registration", name)
 	if doc.status == "Accepted":
@@ -661,8 +665,23 @@ def accept_registration(name, make_worship_leader=0, merge_placeholder=None):
 			church_member = frappe.db.get_value(
 				"Church Member", {"envelope_number": doc.envelope_number}, "name"
 			)
+	promoted = False
 	if not church_member:
-		frappe.throw("Cannot accept — no matched Church Member. Edit the registration to set one.")
+		if merge_placeholder:
+			if not (frappe.db.get_value("Church Member", merge_placeholder, "envelope_number") or "").startswith("MT-"):
+				frappe.throw("Only a music-team placeholder (MT-####) can become their record.")
+			church_member, promoted = merge_placeholder, True
+		elif frappe.utils.cint(create_member):
+			from church_management.api.music_schedule import _next_placeholder_envelope
+
+			new = frappe.new_doc("Church Member")
+			new.envelope_number = _next_placeholder_envelope()
+			new.firstname = (doc.first_name or "").strip()
+			new.lastname = (doc.last_name or "").strip()
+			new.insert(ignore_permissions=True)
+			church_member = new.name
+		else:
+			frappe.throw("No church record matches this sign-up. Pick their placeholder from the lineup, or choose \"New music member\" to add them without an envelope number.")
 
 	# Update Church Member contact info if missing
 	cm = frappe.get_doc("Church Member", church_member)
@@ -681,6 +700,14 @@ def accept_registration(name, make_worship_leader=0, merge_placeholder=None):
 		updates["gender"] = doc.gender
 	if (doc.nickname or "").strip():
 		updates["nickname"] = doc.nickname.strip()
+	if promoted:
+		# The placeholder only had the poster name: take the real details.
+		updates.update({"firstname": (doc.first_name or "").strip() or cm.firstname, "lastname": (doc.last_name or "").strip()})
+		for k in ("birthday", "member_since"):
+			if doc.get(k) and not cm.get(k):
+				updates[k] = str(doc.get(k))
+		if doc.gender != "Male":
+			cm.set("music_role_preference", [p for p in cm.get("music_role_preference") or [] if p.music_team_tag != perms.LEAD_ROLE])
 	for k, v in updates.items():
 		setattr(cm, k, v)
 	# Worship leading is for male members.
@@ -702,7 +729,11 @@ def accept_registration(name, make_worship_leader=0, merge_placeholder=None):
 	cm.save(ignore_permissions=True)
 
 	placeholder_lead = False
-	if merge_placeholder:
+	if promoted:
+		from church_management.api.music_schedule import sync_member_name
+
+		sync_member_name(church_member)  # lineups show the new display name
+	elif merge_placeholder:
 		from church_management.api.music_schedule import merge_music_member
 
 		if not (frappe.db.get_value("Church Member", merge_placeholder, "envelope_number") or "").startswith("MT-"):

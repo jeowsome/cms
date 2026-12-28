@@ -1,7 +1,7 @@
 import frappe
 from frappe import _
 
-from frappe.utils import getdate, nowdate
+from frappe.utils import cint, getdate, nowdate
 
 from church_management.api import permissions as perms
 from church_management.church_management import disbursement_audit as audit
@@ -364,6 +364,48 @@ def get_purposes():
     """Get active disbursement purposes."""
     perms.require_finance()
     return frappe.get_all("Disbursement Purpose", filters={"active": 1}, fields=["name"], order_by="name asc")
+
+def _similar_purposes(name):
+    """Disbursement Purposes (active or not) that are the same word, a plural
+    or a likely misspelling of `name`."""
+    import difflib
+
+    target = " ".join(name.lower().split())
+    out = []
+    for p in frappe.get_all("Disbursement Purpose", fields=["name", "active"]):
+        cand = " ".join(p.name.lower().split())
+        if cand == target or cand.rstrip("s") == target.rstrip("s") or difflib.SequenceMatcher(None, target, cand).ratio() >= 0.85:
+            out.append(p)
+    return out
+
+
+@frappe.whitelist()
+def create_purpose(purpose, force=0):
+    """Add a Disbursement Purpose from the Add New Row form. An existing name
+    (any case) is reused, and switched back on if it was inactive. A
+    near-match (plural, misspelling) comes back as `similar` and is only
+    created with force=1."""
+    perms.require_finance()
+    purpose = " ".join((purpose or "").strip().split())
+    if not purpose:
+        frappe.throw("Purpose name is required.")
+    if len(purpose) > 140:
+        frappe.throw("Purpose name is too long.")
+    similar = _similar_purposes(purpose)
+    exact = next((p for p in similar if p.name.lower() == purpose.lower()), None)
+    if exact:
+        if not exact.active:
+            frappe.db.set_value("Disbursement Purpose", exact.name, "active", 1)
+        return {"created": False, "name": exact.name}
+    if similar and not cint(force):
+        return {"created": False, "similar": [p.name for p in similar]}
+    doc = frappe.new_doc("Disbursement Purpose")
+    doc.purpose = purpose
+    doc.active = 1
+    doc.company = frappe.defaults.get_user_default("Company") or frappe.db.get_single_value("Global Defaults", "default_company")
+    doc.insert(ignore_permissions=True)
+    return {"created": True, "name": doc.name}
+
 
 @frappe.whitelist()
 def get_source_accounts():

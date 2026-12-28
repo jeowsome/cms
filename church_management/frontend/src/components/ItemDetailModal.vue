@@ -4,6 +4,8 @@ import { useQuery } from "@pinia/colada";
 import { call } from "@/composables/useFrappeApi";
 import CurrencyDisplay from "@/components/CurrencyDisplay.vue";
 import AppButton from "@/components/AppButton.vue";
+import PurposeCombobox from "@/components/PurposeCombobox.vue";
+import SearchSelect from "@/components/SearchSelect.vue";
 
 const props = defineProps({
   item: { type: Object, default: null },
@@ -267,16 +269,11 @@ function fmtWhen(ts) {
                 </div>
                 <div>
                   <label class="block text-[11px] font-semibold text-gray-500 uppercase tracking-wide mb-1">Received by</label>
-                  <select v-model="claimForm.received_by" class="cm-field cm-select">
-                    <option value="">—</option>
-                    <option v-for="w in workers" :key="w.name" :value="w.name">{{ w.full_name }}</option>
-                  </select>
+                  <SearchSelect v-model="claimForm.received_by" :options="(workers || []).map((w) => ({ value: w.name, label: w.full_name || w.name }))" placeholder="Search workers" />
                 </div>
                 <div>
                   <label class="block text-[11px] font-semibold text-gray-500 uppercase tracking-wide mb-1">Source account</label>
-                  <select v-model="claimForm.source" class="cm-field cm-select">
-                    <option v-for="a in accounts" :key="a.name" :value="a.name">{{ a.account_name || a.name }}</option>
-                  </select>
+                  <SearchSelect v-model="claimForm.source" :options="(accounts || []).map((a) => ({ value: a.name, label: a.account_name || a.name, hint: a.account_name ? a.name : '' }))" placeholder="Search accounts" :clearable="false" />
                 </div>
               </template>
               <div>
@@ -298,34 +295,22 @@ function fmtWhen(ts) {
             <div v-if="!isVoided && !mode" class="space-y-3 p-3 bg-gray-50 rounded-xl border border-gray-100">
               <div v-if="hasWorker && isUnclaimed">
                 <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Worker</label>
-                <select v-model="editForm.worker" class="cm-field cm-select">
-                  <option value="">Select Worker</option>
-                  <option v-for="w in workers" :key="w.name" :value="w.name">{{ w.full_name }}</option>
-                </select>
+                <SearchSelect v-model="editForm.worker" :options="(workers || []).map((w) => ({ value: w.name, label: w.full_name || w.name }))" placeholder="Search workers" />
               </div>
               <div class="grid grid-cols-2 gap-2">
                 <div>
                   <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Purpose</label>
-                  <select v-model="editForm.purpose" class="cm-field cm-select">
-                    <option value="">Select Purpose</option>
-                    <option v-for="p in purposes" :key="p.name" :value="p.name">{{ p.name }}</option>
-                  </select>
+                  <PurposeCombobox v-model="editForm.purpose" :options="purposes || []" />
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Department <span class="text-red-500">*</span></label>
-                  <select v-model="editForm.department" class="cm-field cm-select">
-                    <option value="">Select Department</option>
-                    <option v-for="d in departments" :key="d.name" :value="d.name">{{ d.name }}</option>
-                  </select>
+                  <SearchSelect v-model="editForm.department" :options="(departments || []).map((d) => ({ value: d.name, label: d.name }))" placeholder="Search departments" />
                 </div>
               </div>
               <template v-if="isUnclaimed">
                 <div>
                   <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Source</label>
-                  <select v-model="editForm.source" class="cm-field cm-select">
-                    <option value="">Select Source</option>
-                    <option v-for="a in accounts" :key="a.name" :value="a.name">{{ a.account_name || a.name }}</option>
-                  </select>
+                  <SearchSelect v-model="editForm.source" :options="(accounts || []).map((a) => ({ value: a.name, label: a.account_name || a.name, hint: a.account_name ? a.name : '' }))" placeholder="Search accounts" />
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">
@@ -339,10 +324,7 @@ function fmtWhen(ts) {
                 </div>
                 <div v-if="item?.is_planned !== undefined">
                   <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Is Planned</label>
-                  <select v-model="editForm.is_planned" class="cm-field cm-select">
-                    <option :value="1">Yes</option>
-                    <option :value="0">No</option>
-                  </select>
+                  <div class="grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1" role="radiogroup" aria-label="Is planned"><button v-for="o in [{ v: 1, l: 'Yes' }, { v: 0, l: 'No' }]" :key="o.v" type="button" role="radio" :aria-checked="Number(editForm.is_planned) === o.v" class="rounded-lg py-2 text-sm font-semibold transition" :class="Number(editForm.is_planned) === o.v ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'" @click="editForm.is_planned = o.v">{{ o.l }}</button></div>
                 </div>
               </template>
               <AppButton variant="outline" size="sm" class="w-full" :loading="busy" @click="saveItem">Save details</AppButton>

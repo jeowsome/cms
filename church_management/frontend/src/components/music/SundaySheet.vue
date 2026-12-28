@@ -5,7 +5,8 @@
  * Leaders and the Administrator. Songs and practice save only when the leader
  * presses Save, which asks whether to notify that Sunday's lineup.
  */
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { onBeforeRouteLeave } from "vue-router";
 import { call } from "@/composables/useFrappeApi";
 import { useSessionStore } from "@/stores/session";
 import { toast, toastError } from "@/composables/useMusicToasts";
@@ -148,6 +149,18 @@ function switchTab(id) {
   confirming.value = false;
   current.value = id;
 }
+// Leaving the page (the setlist's Practice ▸ or a song title, back button,
+// closing the tab) with unsaved songs or practice asks first.
+const anyUnsaved = () => songsDirty.value || dirty.value;
+onBeforeRouteLeave(() => !anyUnsaved() || window.confirm("You have unsaved changes in Manage Sunday. Leave without saving?"));
+const onUnload = (e) => {
+  if (!anyUnsaved()) return;
+  e.preventDefault();
+  e.returnValue = "";
+};
+window.addEventListener("beforeunload", onUnload);
+onBeforeUnmount(() => window.removeEventListener("beforeunload", onUnload));
+
 function close() {
   if ((songsDirty.value || dirty.value) && !window.confirm("You have unsaved changes. Close without saving?")) return;
   emit("changed");
