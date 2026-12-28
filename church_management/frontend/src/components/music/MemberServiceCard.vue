@@ -223,7 +223,7 @@ function noteOf(l) {
     <!-- Songs: no songs yet → say so (and offer "Set songs" to the leader) without a toggle -->
     <div v-if="!svc.is_past" class="border-t border-stone-100 px-4 py-3">
       <div v-if="!songCount" class="flex min-h-[32px] items-center justify-between gap-2">
-        <span class="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">Songs <span class="text-stone-400">· none yet</span></span>
+        <span class="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">Songs <span class="text-stone-500">· none yet</span></span>
         <button
           v-if="svc.can_plan"
           class="inline-flex min-h-[32px] items-center gap-1.5 rounded-full bg-[#A91038] px-3 text-xs font-bold text-white hover:brightness-110"
@@ -235,7 +235,7 @@ function noteOf(l) {
       </div>
       <template v-else>
         <button class="flex min-h-[32px] w-full items-center justify-between text-left" :aria-expanded="showSongs" @click="showSongs = !showSongs">
-          <span class="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">Songs <span class="text-stone-400">· {{ songCount }}</span></span>
+          <span class="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">Songs <span class="text-stone-500">· {{ songCount }}</span></span>
           <svg class="h-4 w-4 text-stone-400 transition" :class="showSongs ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
         </button>
         <div v-if="showSongs" class="mt-2.5">
@@ -266,7 +266,7 @@ function noteOf(l) {
           <span v-else class="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full border border-dashed border-stone-300 text-xs text-stone-400">+</span>
           <span class="min-w-0 flex-1 leading-tight">
             <span class="block text-[10px] font-bold uppercase tracking-wide text-stone-500" :title="l.title">{{ l.labels.join(" · ") }}</span>
-            <span class="block truncate text-[13px] font-semibold" :class="l.member ? 'text-stone-900' : 'text-stone-400'">
+            <span class="block truncate text-[13px] font-semibold" :class="l.member ? 'text-stone-900' : 'text-stone-500'">
               <template v-if="l.is_me">You</template>
               <template v-else-if="l.member"><span class="sm:hidden">{{ l.member_name.split(" ")[0] }}</span><span class="hidden sm:inline">{{ l.member_name }}</span></template>
               <template v-else>Open</template>

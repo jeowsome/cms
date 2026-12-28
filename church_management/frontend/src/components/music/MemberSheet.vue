@@ -8,6 +8,7 @@ import { fmtDate, tenure, KIND_LABELS } from "@/utils/musicFormat";
 import MusicSheet from "@/components/music/MusicSheet.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
 import HeatStrip from "@/components/music/HeatStrip.vue";
+import HeatLegend from "@/components/music/HeatLegend.vue";
 import QuickAvailability from "@/components/music/QuickAvailability.vue";
 
 const props = defineProps({
@@ -22,7 +23,11 @@ const canEdit = computed(() => session.isLeader);
 const tab = ref("overview");
 const picked = ref([...props.m.roles]);
 const preferred = ref(props.m.preferred_role);
-const form = ref({ first_name: props.m.firstname, last_name: props.m.lastname, contact_number: props.m.contact_number, email: props.m.email });
+const savedForm = () => ({
+  first_name: props.m.firstname || "", last_name: props.m.lastname || "", nickname: props.m.nickname || "",
+  contact_number: props.m.contact_number || "", email: props.m.email || "",
+});
+const form = ref(savedForm());
 const inviteEmail = ref(props.m.email || "");
 const busy = ref("");
 const awayOpen = ref(false);
@@ -32,6 +37,15 @@ const confirmRemove = ref(false);
 const t = computed(() => tenure(props.m.since));
 
 const rolesDirty = computed(() => picked.value.join() !== props.m.roles.join() || preferred.value !== props.m.preferred_role);
+const cleanForm = () => Object.fromEntries(Object.entries(form.value).map(([k, v]) => [k, (v || "").trim()]));
+const profileDirty = computed(() => {
+  const saved = savedForm();
+  return Object.entries(cleanForm()).some(([k, v]) => (k === "email" ? v.toLowerCase() !== saved[k].toLowerCase() : v !== saved[k].trim()));
+});
+const subtitle = computed(() => [
+  props.m.legal_name && props.m.legal_name !== props.m.full_name ? props.m.legal_name : "",
+  `Since ${t.value.since}`, t.value.length,
+].filter(Boolean).join(" · "));
 
 function toggle(r) {
   const i = picked.value.indexOf(r);
@@ -59,7 +73,7 @@ const saveRoles = () => run("roles", () => call(API + "update_music_member", {
 }), { title: "Roles updated" });
 
 const saveProfile = () => run("profile", () => call(API + "update_music_member", {
-  member: props.m.name, patch: JSON.stringify(form.value),
+  member: props.m.name, patch: JSON.stringify(cleanForm()),
 }), { title: "Details saved" });
 
 const invite = () => run("invite", async () => {
@@ -119,8 +133,8 @@ const TABS = computed(() => [
 </script>
 
 <template>
-  <MusicSheet :eyebrow="m.has_account ? 'Team member' : 'No login yet'" :title="m.full_name" :subtitle="`Since ${t.since} · ${t.length}`" size="lg" @close="emit('close')">
-    <div class="-mx-1 mb-4 flex gap-1 overflow-x-auto px-1 scrollbar-hide">
+  <MusicSheet :eyebrow="m.has_account ? 'Team member' : 'No login yet'" :title="m.full_name" :subtitle="subtitle" size="lg" steady @close="emit('close')">
+    <div class="sticky top-0 z-10 -mx-1 mb-3 flex gap-1 overflow-x-auto bg-white px-1 pb-2 scrollbar-hide">
       <button
         v-for="x in TABS" :key="x.id"
         class="shrink-0 rounded-xl px-3.5 py-2 text-sm font-semibold transition"
@@ -193,17 +207,18 @@ const TABS = computed(() => [
           <span :class="m.needs_rest ? 'text-amber-700' : 'text-emerald-700'">{{ m.needs_rest ? "Needs rest" : "Fresh" }} · {{ m.streak }} in a row</span>
         </p>
         <HeatStrip :history="m.history" />
+        <HeatLegend class="mt-2" />
       </div>
       <div>
         <p class="mb-2 text-xs font-semibold text-stone-500">Recent slots</p>
         <ul v-if="m.recent_slots.length" class="divide-y divide-stone-100 rounded-2xl ring-1 ring-stone-100">
           <li v-for="r in m.recent_slots" :key="r.row_name" class="flex items-center justify-between gap-2 px-3 py-2 text-sm">
             <span class="text-stone-700">{{ fmtDate(r.date) }} · {{ r.service }} · <b>{{ r.role }}</b></span>
-            <span class="text-xs font-semibold" :class="!r.attendance ? 'text-stone-400' : r.attendance === 'present' ? 'text-emerald-700' : r.attendance === 'late' ? 'text-amber-700' : 'text-rose-700'">{{ ATT_LABEL[r.attendance] || "Not logged" }}</span>
+            <span class="text-xs font-semibold" :class="!r.attendance ? 'text-stone-500' : r.attendance === 'present' ? 'text-emerald-700' : r.attendance === 'late' ? 'text-amber-700' : 'text-rose-700'">{{ ATT_LABEL[r.attendance] || "Not logged" }}</span>
           </li>
         </ul>
         <p v-else class="text-sm text-stone-500">No past slots yet.</p>
-        <p class="mt-2 text-xs text-stone-500">Log attendance on past services in Lineups.</p>
+        <p class="mt-2 text-xs text-stone-500">Log attendance on past services in Lineups. Until it's logged, a scheduled service counts as served.</p>
       </div>
     </div>
 
@@ -218,7 +233,7 @@ const TABS = computed(() => [
         >
           <button class="flex-1 py-2 text-left text-sm font-semibold" :class="picked.includes(r) ? 'text-rose-900' : 'text-stone-600'" :disabled="!canEdit" @click="toggle(r)">{{ r }}</button>
           <button
-            class="flex h-9 w-9 items-center justify-center rounded-xl text-lg"
+            class="flex h-11 w-11 items-center justify-center rounded-xl text-lg"
             :class="preferred === r ? 'text-amber-500' : 'text-stone-300 hover:text-amber-400'"
             :disabled="!canEdit"
             :aria-label="`Preferred: ${r}`"
@@ -240,18 +255,22 @@ const TABS = computed(() => [
         </li>
       </ul>
       <p v-else class="rounded-2xl border-2 border-dashed border-stone-200 p-5 text-center text-sm text-stone-500">Available for every upcoming service.</p>
-      <button v-if="canEdit" class="w-full rounded-2xl bg-stone-900 py-2.5 text-sm font-bold text-white hover:bg-stone-700" @click="awayOpen = true">+ Mark dates away</button>
+      <button v-if="canEdit" class="w-full rounded-2xl bg-rose-700 py-2.5 text-sm font-bold text-white hover:bg-rose-800" @click="awayOpen = true">+ Mark dates away</button>
     </div>
 
     <!-- Account -->
     <div v-else-if="tab === 'account'" class="space-y-5">
       <div class="grid grid-cols-2 gap-3">
-        <label class="block"><span class="mb-1 block text-xs font-semibold text-stone-600">First name</span><input v-model="form.first_name" class="cm-field" /></label>
-        <label class="block"><span class="mb-1 block text-xs font-semibold text-stone-600">Last name</span><input v-model="form.last_name" class="cm-field" /></label>
-        <label class="block"><span class="mb-1 block text-xs font-semibold text-stone-600">Mobile</span><input v-model="form.contact_number" class="cm-field" inputmode="tel" /></label>
-        <label class="block"><span class="mb-1 block text-xs font-semibold text-stone-600">Email</span><input v-model="form.email" class="cm-field" type="email" /></label>
+        <label class="block"><span class="mb-1 block text-xs font-semibold text-stone-600">First name</span><input v-model="form.first_name" class="cm-field" autocomplete="off" /></label>
+        <label class="block"><span class="mb-1 block text-xs font-semibold text-stone-600">Last name</span><input v-model="form.last_name" class="cm-field" autocomplete="off" /></label>
+        <label class="col-span-2 block">
+          <span class="mb-1 block text-xs font-semibold text-stone-600">Nickname <span class="font-normal text-stone-500">· the name the team sees; leave empty to use their full name</span></span>
+          <input v-model="form.nickname" class="cm-field" autocomplete="off" />
+        </label>
+        <label class="block"><span class="mb-1 block text-xs font-semibold text-stone-600">Mobile</span><input v-model="form.contact_number" class="cm-field" inputmode="tel" autocomplete="off" /></label>
+        <label class="block"><span class="mb-1 block text-xs font-semibold text-stone-600">Email</span><input v-model="form.email" class="cm-field" type="email" autocomplete="off" /></label>
       </div>
-      <button class="rounded-xl bg-white px-4 py-2 text-sm font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50" :disabled="!!busy" @click="saveProfile">Save details</button>
+      <button class="rounded-xl bg-rose-700 px-4 py-2 text-sm font-bold text-white hover:bg-rose-800 disabled:bg-stone-200 disabled:text-stone-500" :disabled="!!busy || !profileDirty" @click="saveProfile">Save details</button>
 
       <div class="rounded-2xl p-4 ring-1" :class="m.has_account ? 'bg-emerald-50 ring-emerald-200' : 'bg-sky-50 ring-sky-200'">
         <template v-if="m.has_account">
@@ -274,7 +293,7 @@ const TABS = computed(() => [
         <input v-model="mergeQ" class="cm-field mt-3" placeholder="Search by name or envelope #" />
         <ul v-if="mergeResults.length" class="mt-2 space-y-1">
           <li v-for="r in mergeResults" :key="r.name" class="flex items-center gap-2 rounded-xl bg-white p-2 ring-1 ring-stone-200">
-            <span class="flex-1 text-sm font-semibold">{{ r.full_name }} <span class="font-mono text-xs text-stone-400">{{ r.envelope_number }}</span></span>
+            <span class="flex-1 text-sm font-semibold">{{ r.full_name }} <span class="font-mono text-xs text-stone-500">{{ r.envelope_number }}</span></span>
             <button class="rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-stone-700" :disabled="!!busy" @click="merge(r)">Merge here</button>
           </li>
         </ul>
@@ -293,7 +312,7 @@ const TABS = computed(() => [
     <template v-if="tab === 'roles' && canEdit" #footer>
       <button class="rounded-xl px-4 py-2.5 text-sm font-semibold text-stone-600 hover:bg-stone-100" @click="picked = [...m.roles]; preferred = m.preferred_role">Reset</button>
       <button
-        class="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-50"
+        class="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-rose-800 disabled:bg-stone-200 disabled:text-stone-500"
         :disabled="!rolesDirty || !picked.length || busy === 'roles'"
         @click="saveRoles"
       >Save roles</button>

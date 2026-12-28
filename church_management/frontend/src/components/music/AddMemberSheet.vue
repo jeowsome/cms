@@ -103,7 +103,7 @@ async function save() {
           >
             <MusicAvatar :id="r.name" :name="r.full_name" :size="32" />
             <span class="flex-1 text-sm font-semibold text-stone-900">{{ r.full_name }}</span>
-            <span class="font-mono text-xs text-stone-400">{{ r.envelope_number }}</span>
+            <span class="font-mono text-xs text-stone-500">{{ r.envelope_number }}</span>
             <span v-if="r.on_team" class="text-xs font-semibold text-stone-500">On team</span>
           </button>
         </li>
@@ -130,7 +130,7 @@ async function save() {
       </div>
 
       <div>
-        <span class="mb-1.5 block text-xs font-semibold text-stone-600">Roles they play <span class="font-normal text-stone-400">· click ★ to mark the preferred one</span></span>
+        <span class="mb-1.5 block text-xs font-semibold text-stone-600">Roles they play <span class="font-normal text-stone-500">· click ★ to mark the preferred one</span></span>
         <div class="flex flex-wrap gap-2">
           <span
             v-for="r in roles" :key="r"

@@ -114,6 +114,7 @@ async function publish() {
 }
 
 async function unpublish() {
+  if (!confirm(`Move ${month.value} ${year.value} back to draft? Publish again when it's ready.`)) return;
   busy.publish = true;
   try {
     await call(API + "unpublish_month", { month: month.value, year: year.value });
@@ -198,7 +199,7 @@ function attendanceSummary(day) {
             </div>
             <div>
               <p class="text-xs font-semibold text-stone-500">Filled</p>
-              <p class="mt-0.5 font-display text-lg font-bold text-stone-900">{{ totals.accepted + totals.assigned }}<span class="text-stone-400">/{{ totals.slots }}</span></p>
+              <p class="mt-0.5 font-display text-lg font-bold text-stone-900">{{ totals.accepted + totals.assigned }}<span class="text-stone-500">/{{ totals.slots }}</span></p>
             </div>
             <div class="flex items-center gap-1.5 text-xs font-semibold">
               <span class="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-800 ring-1 ring-emerald-200">{{ totals.accepted }} accepted</span>
@@ -217,7 +218,7 @@ function attendanceSummary(day) {
               v-if="session.isLeader"
               class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50 disabled:opacity-50"
               :disabled="busy.month"
-              title="Fill every empty required sl with the best available member"
+              title="Fill every empty required slot with the best available member"
               @click="autoFill(null)"
             >
               <span v-if="busy.month" class="h-4 w-4 animate-spin rounded-full border-2 border-stone-200 border-t-stone-700" />
@@ -234,7 +235,7 @@ function attendanceSummary(day) {
                 <span v-if="busy.publish" class="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
                 Publish & notify
               </button>
-              <button v-else class="rounded-xl px-3 py-2.5 text-sm font-semibold text-stone-500 hover:bg-stone-100" :disabled="busy.publish" @click="unpublish">Back to draft</button>
+              <button v-else class="rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50 disabled:opacity-50" :disabled="busy.publish" @click="unpublish">Back to draft</button>
             </template>
           </div>
         </div>
@@ -251,7 +252,7 @@ function attendanceSummary(day) {
             <MusicAvatar :id="d.member" :name="d.member_name" :size="32" />
             <p class="min-w-0 flex-1 text-sm text-stone-700">
               <b>{{ d.member_name }}</b> can't play <b>{{ d.music_role }}</b> · {{ fmtDate(d.sunday_date) }} {{ d.service_time }}
-              <span class="text-stone-400">· {{ timeAgo(d.declined_at) }}</span>
+              <span class="text-stone-500">· {{ timeAgo(d.declined_at) }}</span>
               <span v-if="d.reason" class="block truncate text-xs text-stone-500">“{{ d.reason }}”</span>
             </p>
             <button
@@ -296,11 +297,11 @@ function attendanceSummary(day) {
                 v-for="(it, i) in (day.info.setlist?.items || []).slice(0, 5)" :key="it.song + i"
                 class="inline-flex max-w-[11rem] items-center gap-1 truncate rounded-full bg-stone-50 px-2.5 py-1 text-xs text-stone-700 ring-1 ring-stone-200"
               ><span class="truncate">{{ it.title }}</span><b class="font-mono text-rose-800">{{ it.song_key || it.original_key }}</b></span>
-              <span v-if="!(day.info.setlist?.items || []).length" class="text-xs text-stone-400">No songs yet</span>
+              <span v-if="!(day.info.setlist?.items || []).length" class="text-xs text-stone-500">No songs yet</span>
             </div>
             <button
               v-if="session.isLeader"
-              class="shrink-0 rounded-xl bg-stone-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-stone-700"
+              class="shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50"
               @click="planning = { date: day.date, tab: 'songs' }"
             >{{ (day.info.setlist?.items || []).length ? "Edit songs & practice" : "Plan songs" }}</button>
           </div>
@@ -315,11 +316,11 @@ function attendanceSummary(day) {
               </div>
               <button
                 v-if="session.isLeader && !svc.is_past && svc.slots.some((x) => x.required && !x.member)"
-                class="inline-flex items-center gap-1.5 rounded-xl bg-violet-50 px-3 py-1.5 text-xs font-bold text-violet-800 ring-1 ring-violet-200 hover:bg-violet-100 disabled:opacity-50"
+                class="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50 disabled:opacity-50"
                 :disabled="busy[svc.key]"
                 @click="autoFill(svc)"
               >
-                <span v-if="busy[svc.key]" class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-violet-200 border-t-violet-700" />
+                <span v-if="busy[svc.key]" class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-stone-200 border-t-stone-700" />
                 Auto-fill
               </button>
             </div>
@@ -368,7 +369,7 @@ function attendanceSummary(day) {
                       <span class="block text-[11px] font-bold uppercase tracking-wide text-stone-500">{{ sl.label }}</span>
                       <span class="block text-sm font-semibold text-rose-700">{{ sl.decline ? `Open — ${sl.decline.member_name} declined` : "Open" }}</span>
                     </span>
-                    <span v-if="!svc.is_past && session.isLeader" class="text-xs font-bold text-rose-700 opacity-0 transition group-hover:opacity-100">Assign</span>
+                    <span v-if="!svc.is_past && session.isLeader" class="text-xs font-bold text-rose-700">Assign</span>
                   </template>
                 </div>
               </li>

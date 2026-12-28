@@ -10,6 +10,7 @@ import MusicHeader from "@/components/MusicHeader.vue";
 import Skeleton from "@/components/music/Skeleton.vue";
 import InfoTip from "@/components/music/InfoTip.vue";
 import HeatStrip from "@/components/music/HeatStrip.vue";
+import HeatLegend from "@/components/music/HeatLegend.vue";
 import AddMemberSheet from "@/components/music/AddMemberSheet.vue";
 import MemberSheet from "@/components/music/MemberSheet.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
@@ -68,6 +69,8 @@ const shown = computed(() => {
   return list;
 });
 const avgRel = computed(() => (members.value.length ? Math.round(members.value.reduce((s, m) => s + m.reliability, 0) / members.value.length) : 0));
+// Not away today, but with dates away coming up.
+const awaySoon = computed(() => members.value.filter((m) => !m.on_leave && (m.unavailability || []).length).length);
 const opened = computed(() => members.value.find((m) => m.name === openName.value));
 const relCls = (r) => (r >= 90 ? "bg-emerald-500" : r >= 75 ? "bg-amber-500" : "bg-rose-500");
 </script>
@@ -99,6 +102,7 @@ const relCls = (r) => (r >= 90 ? "bg-emerald-500" : r >= 75 ? "bg-amber-500" : "
           </div>
           <p class="mt-1 font-display text-2xl font-bold text-stone-900">{{ avgRel }}%</p>
           <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-stone-100"><div class="h-full rounded-full" :class="relCls(avgRel)" :style="{ width: avgRel + '%' }" /></div>
+          <p class="mt-1.5 text-xs text-stone-500">{{ counts.late }} with late / missed</p>
         </div>
         <div class="rounded-2xl p-4 ring-1" :class="counts.rest ? 'bg-amber-50 ring-amber-200' : 'bg-white ring-stone-200/80'">
           <p class="text-xs font-semibold text-stone-500">Need rest</p>
@@ -108,7 +112,7 @@ const relCls = (r) => (r >= 90 ? "bg-emerald-500" : r >= 75 ? "bg-amber-500" : "
         <div class="rounded-2xl bg-white p-4 ring-1 ring-stone-200/80">
           <p class="text-xs font-semibold text-stone-500">Away now</p>
           <p class="mt-1 font-display text-2xl font-bold text-stone-900">{{ counts.away }}</p>
-          <p class="text-xs text-stone-500">{{ counts.late }} with late / missed</p>
+          <p class="text-xs text-stone-500">{{ awaySoon ? `${awaySoon} more with dates coming up` : "No dates coming up" }}</p>
         </div>
       </section>
 
@@ -146,7 +150,7 @@ const relCls = (r) => (r >= 90 ? "bg-emerald-500" : r >= 75 ? "bg-amber-500" : "
               <span class="block truncate text-xs text-stone-500">
                 <template v-for="(r, i) in m.roles" :key="r"><span :class="r === m.preferred_role ? 'font-semibold text-rose-700' : ''">{{ r === m.preferred_role ? "★ " : "" }}{{ r }}</span>{{ i < m.roles.length - 1 ? " · " : "" }}</template>
               </span>
-              <span class="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-stone-400">
+              <span class="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-stone-500">
                 <span
                   class="inline-flex items-center gap-1 font-semibold"
                   :class="m.has_account ? 'text-emerald-700' : 'text-sky-700'"
@@ -171,9 +175,12 @@ const relCls = (r) => (r >= 90 ? "bg-emerald-500" : r >= 75 ? "bg-amber-500" : "
           <!-- mobile summary -->
           <span class="text-right lg:hidden">
             <span class="block text-sm font-bold" :class="m.reliability >= 90 ? 'text-emerald-700' : m.reliability >= 75 ? 'text-amber-700' : 'text-rose-700'">{{ m.reliability }}%</span>
-            <span class="block text-[11px] text-stone-400">{{ m.rejects }}↩ {{ m.late }}⏱ {{ m.no_show + m.neglected }}✕</span>
+            <span class="block text-[11px] text-stone-500">{{ m.rejects }}↩ {{ m.late }}⏱ {{ m.no_show + m.neglected }}✕</span>
           </span>
         </button>
+        <div v-if="shown.length" class="hidden items-center justify-end gap-3 border-t border-stone-100 bg-stone-50/80 px-5 py-2.5 lg:flex">
+          <span class="text-[11px] font-semibold text-stone-500">Last 12</span><HeatLegend />
+        </div>
         <div v-if="!shown.length" class="p-10 text-center text-sm text-stone-500">
           <template v-if="!members.length">No one on the music team yet. <button v-if="session.isLeader" class="font-semibold text-rose-700 hover:underline" @click="adding = true">Add the first member</button></template>
           <template v-else>Nobody matches this filter.</template>

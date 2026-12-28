@@ -194,7 +194,7 @@ function close() {
           <div v-for="svc in day.services" :key="svc.key">
             <p class="text-[11px] font-bold uppercase tracking-[0.14em]" :class="svc.service === 'Morning' ? 'text-rose-700' : 'text-stone-600'">
               {{ svc.service }} · {{ fmtTime(svc.time) }}
-              <span v-if="!canEdit(svc)" class="ml-1 normal-case tracking-normal font-semibold text-stone-400">· view only (led by someone else)</span>
+              <span v-if="!canEdit(svc)" class="ml-1 normal-case tracking-normal font-semibold text-stone-500">· view only (led by someone else)</span>
             </p>
             <ul class="mt-2 space-y-1.5">
               <li v-for="sl in svc.slots" :key="sl.role + sl.slot_no">

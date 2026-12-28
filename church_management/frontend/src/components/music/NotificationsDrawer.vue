@@ -127,7 +127,7 @@ const badge = computed(() => (unread.value > 9 ? "9+" : unread.value));
                   <span v-if="!a.is_read" class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-rose-600" />
                 </span>
                 <span v-if="a.detail" class="mt-0.5 block text-[13px] leading-snug text-stone-500">{{ a.detail }}</span>
-                <span class="mt-1 block text-[11px] font-medium text-stone-400">{{ timeAgo(a.creation) }}</span>
+                <span class="mt-1 block text-[11px] font-medium text-stone-500">{{ timeAgo(a.creation) }}</span>
               </span>
             </button>
           </div>

@@ -155,7 +155,7 @@ const roleLabel = computed(() => {
         >
           <div class="border-b border-stone-100 bg-stone-50/80 px-4 py-3">
             <p class="truncate text-sm font-semibold text-stone-900">{{ session.displayName || session.user }}</p>
-            <p v-if="session.displayName && session.displayName !== session.user" class="truncate text-[11px] text-stone-400">{{ session.user }}</p>
+            <p v-if="session.displayName && session.displayName !== session.user" class="truncate text-[11px] text-stone-500">{{ session.user }}</p>
             <p class="text-xs text-stone-500">{{ roleLabel }}<template v-if="!session.churchMember && !session.isAdmin"> · not linked to the team yet</template></p>
           </div>
           <div class="p-1.5">

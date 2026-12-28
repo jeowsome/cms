@@ -11,6 +11,8 @@ const props = defineProps({
   title: { type: String, default: "" },
   subtitle: { type: String, default: "" },
   size: { type: String, default: "md" }, // sm | md | lg | xl
+  // Keep one height whatever the content, so tabs don't move when switching.
+  steady: { type: Boolean, default: false },
 });
 const emit = defineEmits(["close"]);
 const panel = ref(null);
@@ -40,7 +42,7 @@ const widths = { sm: "md:max-w-sm", md: "md:max-w-lg", lg: "md:max-w-2xl", xl: "
         ref="panel"
         tabindex="-1"
         class="mt-panel relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl outline-none md:rounded-3xl"
-        :class="widths[props.size]"
+        :class="[widths[props.size], props.steady ? 'h-[88dvh] md:h-[min(44rem,88dvh)]' : '']"
       >
         <div class="mx-auto mt-2 h-1 w-10 rounded-full bg-stone-200 md:hidden" />
         <div class="flex items-start justify-between gap-3 px-5 pb-3 pt-3 md:px-6 md:pt-5">
