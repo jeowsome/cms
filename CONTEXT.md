@@ -1,15 +1,15 @@
 ## Current Task
-Music sign-up matching (2026-12-28, done and live): duplicate member records merged, envelope field cleaned, possible-match hint, matched record saved on approval.
+Add accepted slots to the phone calendar from My Schedule (2026-12-29, done and live), with a reminder on the card when something changed.
 
 ## Key Decisions
-- Sign-up envelope numbers keep only digits and a trailing "A" (`clean_envelope` / `cleanEnvelope`)
-- Unmatched sign-ups suggest same-name church records; linking and merging stay the leader's explicit click
-- Merging a placeholder never creates a login; people get one only when their sign-up is approved
+- Once a slot is accepted, the calendar button replaces Accept; undo is only in the pop-up message
+- Android opens Google Calendar per event first; iPhone and computers use the .ics file first
+- What was added is kept per login (`api/music_calendar.py`); "added" means the member tapped Add
 
 ## Next Steps
 - ZeptoMail customer verification pending; decide whether to enable the scheduler (would flush an old May 2026 email)
 - Submit White Gift WG-2026-01 when checked (kept Draft on purpose); make GitHub repo private
-- Optional: a "Resend lineup emails" button for leaders (`resend_lineup_emails` exists server-side)
+- Try the calendar button on an iPhone (untested); optional: a "Resend lineup emails" button for leaders
 
 ## Server Notes
 - Site scheduler is OFF: app mail sends with `now=True` through ZeptoMail, never `delayed=True`
