@@ -12,9 +12,18 @@ const props = defineProps({
   svc: { type: Object, required: true },
   busy: { type: Boolean, default: false },
   featured: { type: Boolean, default: false },
+  // Is it in the member's phone calendar? See calendarState() in utils/phoneCalendar.
+  calendar: { type: Object, default: () => ({ state: "new", changes: [] }) },
 });
-const emit = defineEmits(["accept", "undo", "decline", "swap", "manage", "decline-extra"]);
+const emit = defineEmits(["accept", "decline", "swap", "manage", "decline-extra", "calendar"]);
 const sharing = ref(false);
+// The calendar button takes the place of Accept once the member has accepted.
+const CAL_BOX = "M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25A2.25 2.25 0 0 1 18.75 21H5.25A2.25 2.25 0 0 1 3 18.75Z";
+const CAL = {
+  new: { mark: "M12 10.5v6m3-3H9", cls: "bg-[#0E9F6E] text-white shadow-sm hover:brightness-95", title: "Add to calendar" },
+  added: { mark: "M8.75 13.5l2.25 2.25 4.25-4.5", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100", title: "Added to your calendar. Tap to add again" },
+  changed: { mark: "M12 10.5v3.25m0 2.75v.01", cls: "bg-amber-50 text-amber-800 ring-1 ring-amber-300 hover:bg-amber-100", title: "Changed since you added it. Update your calendar" },
+};
 const showSongs = ref(true); // songs that are set are one tap away
 
 const filled = computed(() => props.svc.lineup.filter((l) => l.member).length);
@@ -159,14 +168,14 @@ function noteOf(l) {
               </button>
               <button
                 v-else
-                class="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 disabled:opacity-60"
-                title="Accepted. Tap to undo"
-                aria-label="Accepted. Undo"
-                :disabled="busy"
-                @click="emit('undo')"
+                class="relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full"
+                :class="CAL[calendar.state].cls"
+                :title="CAL[calendar.state].title"
+                :aria-label="CAL[calendar.state].title"
+                @click="emit('calendar')"
               >
-                <span v-if="busy" class="h-4 w-4 animate-spin rounded-full border-2 border-emerald-300 border-t-emerald-700" />
-                <svg v-else class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
+                <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" :d="CAL_BOX + CAL[calendar.state].mark" /></svg>
+                <span v-if="calendar.state === 'changed'" class="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-[#D97706] ring-2 ring-white" />
               </button>
               <button
                 class="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
@@ -216,6 +225,15 @@ function noteOf(l) {
         <p v-if="svc.theme || svc.sermon_title" class="text-[13px] leading-snug text-stone-500">
           {{ [svc.theme, svc.sermon_title].filter(Boolean).join(" · ") }}
         </p>
+      </div>
+
+      <!-- Something changed after the member put this in their phone calendar -->
+      <div v-if="!svc.is_past && svc.status === 'accepted' && calendar.state === 'changed'" class="flex items-center gap-3 rounded-2xl bg-amber-50 p-3 ring-1 ring-amber-200">
+        <div class="min-w-0 flex-1 text-[13px] leading-snug text-amber-900">
+          <p class="font-bold">Your phone calendar is out of date</p>
+          <p v-for="c in calendar.changes" :key="c">{{ c }}.</p>
+        </div>
+        <button class="min-h-[40px] shrink-0 rounded-full bg-amber-800 px-4 text-xs font-bold text-white hover:bg-amber-900" @click="emit('calendar')">Update</button>
       </div>
 
       <!-- Practice -->

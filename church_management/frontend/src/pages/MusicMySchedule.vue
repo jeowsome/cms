@@ -16,8 +16,11 @@ import SwapSheet from "@/components/music/SwapSheet.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
 import SundaySheet from "@/components/music/SundaySheet.vue";
 import AcceptSheet from "@/components/music/AcceptSheet.vue";
+import { calendarState, leftoverEvents, toSaved } from "@/utils/phoneCalendar";
+import AddToCalendarSheet from "@/components/music/AddToCalendarSheet.vue";
 
 const API = "church_management.api.music_schedule.";
+const CALENDAR_API = "church_management.api.music_calendar.";
 const session = useSessionStore();
 const data = ref(null);
 const loading = ref(true);
@@ -27,6 +30,8 @@ const swapping = ref(null);
 const received = ref([]);
 const managing = ref(null); // { date, tab }
 const choosing = ref(false); // the "which slots to accept" sheet
+const toCalendar = ref(null); // the services to put in the phone calendar
+const saved = ref(null); // what is in it already; null = not known, so nothing is tracked
 const filter = ref("all"); // all | waiting | leading
 const sent = ref([]);
 
@@ -35,6 +40,10 @@ const stats = computed(() => data.value?.stats || {});
 const services = computed(() => data.value?.services || []);
 const ledRecent = computed(() => data.value?.led_recent || []);
 const waiting = computed(() => services.value.filter((s) => s.status === "assigned"));
+const notInCalendar = computed(() =>
+  services.value.filter((s) => s.status === "accepted" && calendarState(s, saved.value).state !== "added"),
+);
+const leftovers = computed(() => leftoverEvents(services.value, saved.value));
 const next = computed(() => services.value[0] || null);
 const leading = computed(() => services.value.filter((s) => s.leading));
 const shown = computed(() =>
@@ -79,12 +88,14 @@ async function load() {
       if ((s.extras || []).some((x) => x.status === "assigned")) s.status = "assigned";
     }
     if (data.value?.member) {
-      const [r, s] = await Promise.all([
+      const [r, s, c] = await Promise.all([
         call("church_management.api.music_team.list_swap_requests", { direction: "received", status: "pending" }),
         call("church_management.api.music_team.list_swap_requests", { direction: "sent", status: "pending" }),
+        call(CALENDAR_API + "get_my_calendar").catch(() => null), // the schedule still works without it
       ]);
       received.value = r || [];
       sent.value = s || [];
+      saved.value = c;
     }
   } catch (e) {
     toastError(e);
@@ -134,6 +145,19 @@ async function undo(s) {
     toastError(e);
   } finally {
     busy[s.row_name] = false;
+  }
+}
+
+// Events the member just put in their phone calendar, or says they deleted from it.
+async function saveCalendar(events, removed = []) {
+  if (!saved.value) return;
+  try {
+    saved.value = await call(CALENDAR_API + "save_my_calendar", {
+      added: JSON.stringify(toSaved(events)),
+      removed: JSON.stringify(removed),
+    });
+  } catch (e) {
+    toastError(e);
   }
 }
 
@@ -375,6 +399,22 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
             >{{ f.label }} ({{ f.n }})</button>
           </div>
         </div>
+        <div v-if="leftovers.length" class="flex items-center gap-3 rounded-2xl bg-amber-50 p-3.5 ring-1 ring-amber-200">
+          <div class="min-w-0 flex-1 text-[13px] leading-snug text-amber-900">
+            <p class="font-bold">Delete from your phone calendar</p>
+            <p>No longer on your schedule:</p>
+            <p v-for="e in leftovers" :key="e.id" class="font-semibold">{{ e.label }}</p>
+          </div>
+          <button class="min-h-[40px] shrink-0 rounded-full bg-amber-800 px-4 text-xs font-bold text-white hover:bg-amber-900" @click="saveCalendar([], leftovers.map((e) => e.id))">I deleted it</button>
+        </div>
+        <button
+          v-if="notInCalendar.length > 1"
+          class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-[#E7E2D8] bg-white px-4 text-sm font-semibold text-stone-800 transition hover:border-rose-200 hover:text-[#A91038]"
+          @click="toCalendar = notInCalendar"
+        >
+          <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25A2.25 2.25 0 0 1 18.75 21H5.25A2.25 2.25 0 0 1 3 18.75ZM12 10.5v6m3-3H9" /></svg>
+          Add {{ notInCalendar.length }} accepted slots to calendar
+        </button>
         <div class="grid grid-cols-1 gap-3 2xl:grid-cols-2 2xl:items-start">
         <MemberServiceCard
           v-for="(s, i) in shown"
@@ -385,9 +425,10 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
           :featured="i === 0"
           :busy="!!busy[s.row_name]"
           @accept="accept(s)"
-          @undo="undo(s)"
+          :calendar="calendarState(s, saved)"
           @decline="declining = s"
           @swap="swapping = s"
+          @calendar="toCalendar = [s]"
           @manage="(tab) => (managing = { date: s.date, tab })"
           @decline-extra="(x) => (declining = { row_name: x.row_name, date: s.date, service: s.service, time: s.time, role: x.role, extra: true })"
         />
@@ -424,6 +465,13 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
       @done="accepted"
       @swap="(s) => (swapping = s)"
       @decline="(s) => (declining = s)"
+    />
+    <AddToCalendarSheet
+      v-if="toCalendar"
+      :services="toCalendar"
+      :saved="saved"
+      @added="saveCalendar"
+      @close="toCalendar = null"
     />
     <SundaySheet v-if="managing" :date="managing.date" :tab="managing.tab" @close="managing = null; load()" />
     <DeclineSheet v-if="declining" :item="declining" @close="declining = null" @done="load" @swap="swapping = declining" />
