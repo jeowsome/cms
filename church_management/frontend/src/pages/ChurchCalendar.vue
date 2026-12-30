@@ -34,6 +34,7 @@ const year = usePersistedRef(`${stateKey}-year`, now.getFullYear(), "session");
 const month = usePersistedRef(`${stateKey}-month`, now.getMonth(), "session");
 const view = usePersistedRef(props.publicView ? "cm-cal-view-public" : "cm-cal-view", "month");
 const showProposed = usePersistedRef("cm-cal-proposed", true);
+const showHolidays = usePersistedRef("cm-cal-holidays", true);
 const hidden = ref(new Set()); // departments filtered out
 const selectedDay = usePersistedRef(`${stateKey}-day`, todayIso(), "session");
 
@@ -62,6 +63,9 @@ const { data: pending, refetch: refetchPending } = useQuery({
 
 const activities = computed(() => (data.value?.activities || []).filter((a) => !hidden.value.has(a.department)));
 const days = computed(() => byDay(activities.value));
+/** ISO date → Philippine holiday name, while the Holidays toggle is on. */
+const holidays = computed(() =>
+  showHolidays.value ? Object.fromEntries((data.value?.holidays || []).map((h) => [h.date, h.name])) : {});
 const usedDepartments = computed(() => [...new Set((data.value?.activities || []).map((a) => a.department))].sort());
 
 function toggleDept(d) {
@@ -100,11 +104,12 @@ const yearGrids = computed(() => MONTHS.map((name, m) => ({ name, m, cells: mont
  * with its worship services and its events (multi-day events on each day). */
 const listMonths = computed(() => {
   const byMonth = {};
-  for (const date of Object.keys(days.value).sort()) {
+  const dates = [...new Set([...Object.keys(days.value), ...Object.keys(holidays.value)])].sort();
+  for (const date of dates) {
     if (!date.startsWith(`${year.value}-`)) continue;
-    const items = [...days.value[date]].sort((a, b) =>
+    const items = [...(days.value[date] || [])].sort((a, b) =>
       (a.all_day || !a.start_time ? "" : a.start_time).localeCompare(b.all_day || !b.start_time ? "" : b.start_time) || a.title.localeCompare(b.title));
-    (byMonth[Number(date.slice(5, 7)) - 1] ||= []).push({ date, items, services: servicesFor(date) });
+    (byMonth[Number(date.slice(5, 7)) - 1] ||= []).push({ date, items, services: servicesFor(date), holiday: holidays.value[date] });
   }
   return Object.keys(byMonth).sort((x, y) => x - y).map((m) => ({
     name: MONTHS[m],
@@ -250,6 +255,9 @@ function openMonth(m) {
           <label v-if="planner" class="inline-flex items-center gap-1.5 text-xs text-gray-600">
             <input v-model="showProposed" type="checkbox" class="rounded border-gray-300" /> Proposed
           </label>
+          <label class="inline-flex items-center gap-1.5 text-xs text-gray-600">
+            <input v-model="showHolidays" type="checkbox" class="rounded border-gray-300" /> Holidays
+          </label>
           <AppButton v-if="planner" size="sm" variant="secondary" title="Worship service times" @click="servicesOpen = true">⛪ Services</AppButton>
           <div v-if="planner" ref="addMenuEl" class="relative">
             <AppButton size="sm" :aria-expanded="addMenu" aria-haspopup="menu" @click="addMenu = !addMenu">+ Activity ▾</AppButton>
@@ -327,8 +335,9 @@ function openMonth(m) {
                  @click="selectDay(c.date)" @dblclick="openNew(c.date)">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-bold w-6 h-6 flex items-center justify-center rounded-full"
-                      :class="c.date === todayIso() ? 'bg-brand-600 text-white' : ''">{{ c.day }}</span>
+                      :class="c.date === todayIso() ? 'bg-brand-600 text-white' : holidays[c.date] ? 'text-red-600' : ''">{{ c.day }}</span>
               </div>
+              <p v-if="holidays[c.date]" class="hidden sm:block text-[10px] leading-4 font-semibold text-red-600 truncate" :title="holidays[c.date]">{{ holidays[c.date] }}</p>
               <!-- worship services -->
               <div class="hidden sm:block">
                 <p v-for="s in servicesFor(c.date)" :key="s.name" class="text-[10px] leading-4 truncate" :class="s.replacedBy ? 'text-gray-300 line-through' : 'text-gray-400'">
@@ -368,10 +377,11 @@ function openMonth(m) {
             <AppButton v-if="planner" size="sm" variant="secondary" class="shrink-0" @click="openNew(selectedDay)">+ Add</AppButton>
           </div>
           <div v-if="dayPanelOpen" class="px-4 pb-3 overflow-y-auto overscroll-contain">
+          <p v-if="holidays[selectedDay]" class="text-xs py-1 font-semibold text-red-600">🇵🇭 {{ holidays[selectedDay] }}</p>
           <p v-for="s in dayServices" :key="s.name" class="text-xs py-1" :class="s.replacedBy ? 'text-gray-400 line-through' : 'text-gray-600'">
             ⛪ {{ fmtTime(s.start_time) }}–{{ fmtTime(s.end_time) }} {{ s.name }}<span v-if="s.replacedBy" class="no-underline"> — replaced by {{ s.replacedBy }}</span>
           </p>
-          <p v-if="!dayItems.length && !dayServices.length" class="text-sm text-gray-400">Nothing scheduled.</p>
+          <p v-if="!dayItems.length && !dayServices.length && !holidays[selectedDay]" class="text-sm text-gray-400">Nothing scheduled.</p>
           <ul class="divide-y divide-gray-100">
             <li v-for="a in dayItems" :key="a.name">
               <button class="w-full text-left py-2 flex items-start gap-3 hover:bg-gray-50 rounded-lg px-1" @click="openActivity(a)">
@@ -406,9 +416,9 @@ function openMonth(m) {
           <div class="grid grid-cols-7 gap-y-0.5">
             <button v-for="c in g.cells" :key="c.date" class="h-9 flex flex-col items-center justify-start rounded-md pt-0.5"
                     :class="[c.inMonth ? 'hover:bg-gray-100' : 'invisible', selectedDay === c.date ? 'bg-brand-50' : '']"
-                    :title="(days[c.date] || []).map((a) => `${a.title} (${deptShort(a.department)})`).join('\n')"
+                    :title="[holidays[c.date], ...(days[c.date] || []).map((a) => `${a.title} (${deptShort(a.department)})`)].filter(Boolean).join('\n')"
                     @click="selectDay(c.date)" @dblclick="openNew(c.date)">
-              <span class="text-[11px] leading-4" :class="c.date === todayIso() ? 'font-bold text-brand-700' : 'text-gray-700'">{{ c.day }}</span>
+              <span class="text-[11px] leading-4" :class="c.date === todayIso() ? 'font-bold text-brand-700' : holidays[c.date] ? 'font-semibold text-red-600' : 'text-gray-700'">{{ c.day }}</span>
               <span class="flex gap-px mt-0.5">
                 <span v-for="a in (days[c.date] || []).slice(0, 4)" :key="a.name" class="w-1.5 h-1.5 rounded-full"
                       :class="[deptColor(a.department).dot, a.conflicts?.length ? 'ring-1 ring-red-500' : '', a.status === 'Proposed' ? 'opacity-50' : '']" />
@@ -447,7 +457,8 @@ function openMonth(m) {
                 <span class="block text-2xl font-bold text-gray-900 leading-7">{{ Number(d.date.slice(8)) }}</span>
                 <span class="block text-[10px] font-semibold text-gray-400">{{ fmtDate(d.date, { month: "short" }) }}</span>
               </div>
-              <div class="min-w-0 flex-1">
+              <div class="min-w-0 flex-1" :class="d.items.length ? '' : 'pb-2'">
+                <p v-if="d.holiday" class="px-3 sm:px-4 pt-2 text-xs font-semibold text-red-600">🇵🇭 {{ d.holiday }}</p>
                 <p v-if="d.services.length" class="px-3 sm:px-4 pt-2 text-[11px] text-gray-400 truncate">
                   <span v-for="(sv, i) in d.services" :key="sv.name" :class="sv.replacedBy ? 'line-through' : ''">{{ i ? " · " : "⛪ " }}{{ fmtTime(sv.start_time) }} {{ sv.name }}</span>
                 </p>

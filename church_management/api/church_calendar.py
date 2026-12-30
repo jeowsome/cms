@@ -58,6 +58,18 @@ def _services():
 	]
 
 
+def _holidays(from_date, to_date):
+	"""Philippine holidays in the range, from the `holidays` package (an
+	ERPNext dependency). Holidays set by yearly proclamation (e.g. the Eid
+	dates) are its estimates until the proclamation is out."""
+	try:
+		import holidays
+	except ImportError:
+		return []
+	ph = holidays.country_holidays("PH", years=range(from_date.year, to_date.year + 1))
+	return [{"date": str(d), "name": n} for d, n in sorted(ph.items()) if from_date <= d <= to_date]
+
+
 @frappe.whitelist(allow_guest=True)
 def get_calendar(from_date, to_date, include_proposed=1, include_cancelled=0):
 	from_date, to_date = getdate(from_date), getdate(to_date)
@@ -108,6 +120,7 @@ def get_calendar(from_date, to_date, include_proposed=1, include_cancelled=0):
 
 	return {
 		"activities": activities,
+		"holidays": _holidays(from_date, to_date),
 		"services": _services(),
 		"replaced": replaced,
 		"planner": planner,
