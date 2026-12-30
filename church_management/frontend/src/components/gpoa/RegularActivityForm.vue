@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { call } from "@/composables/useFrappeApi";
 import MathInput from "@/components/MathInput.vue";
 import AppButton from "@/components/AppButton.vue";
+import SearchSelect from "@/components/SearchSelect.vue";
 import { MONTHS, RELATIONS, REPEATS, WEEKDAYS, WEEK_CHOICES, fmtDate, peso, repeatStep, todayIso } from "@/utils/calendar";
 // The editor (Tiptap) is large; load it only when a form opens.
 const MarkdownEditor = defineAsyncComponent(() => import("@/components/MarkdownEditor.vue"));
@@ -29,7 +30,7 @@ const blank = () => ({
   description: "", details: "", active: 1, on_calendar: 1,
   frequency: "Monthly", repeat_every: 2, repeat_unit: "Months",
   weekday: "Sunday", weeks_of_month: "1", start_month: 1, months: "",
-  all_day: 0, start_time: "13:00", end_time: "15:00", venue: "Church",
+  all_day: 0, start_time: "", end_time: "", venue: "Church",
   service_relation: "Separate from worship service", budget_per_occurrence: null,
 });
 const form = ref({
@@ -170,15 +171,13 @@ async function save() {
             <div v-if="form.frequency === 'Custom'" class="mt-2 flex items-center gap-2 text-sm text-gray-700">
               Every
               <input v-model.number="form.repeat_every" type="number" min="1" :max="form.repeat_unit === 'Weeks' ? 52 : 12" class="cm-field !w-20 !h-9 text-center" aria-label="Every how many" />
-              <select v-model="form.repeat_unit" class="cm-field cm-select !w-32 !h-9" aria-label="Weeks or months">
-                <option>Weeks</option><option>Months</option>
-              </select>
+              <SearchSelect v-model="form.repeat_unit" :options="[{ value: 'Weeks', label: 'Weeks' }, { value: 'Months', label: 'Months' }]" :clearable="false" class="w-36" aria-label="Weeks or months" />
             </div>
 
             <div class="mt-3 grid sm:grid-cols-[10rem_1fr] gap-3 items-start">
-              <label class="block"><span class="text-xs font-semibold text-gray-600">Day</span>
-                <select v-model="form.weekday" class="cm-field cm-select mt-1"><option v-for="w in WEEKDAYS" :key="w">{{ w }}</option></select>
-              </label>
+              <div><span class="text-xs font-semibold text-gray-600">Day</span>
+                <SearchSelect v-model="form.weekday" :options="WEEKDAYS.map((w) => ({ value: w, label: w }))" :clearable="false" class="mt-1" />
+              </div>
               <div v-if="monthBased">
                 <span class="text-xs font-semibold text-gray-600">Which {{ form.weekday }}<template v-if="weeks.length > 1"> · {{ preview.label }}</template></span>
                 <div class="mt-1 flex flex-wrap gap-1.5" role="group" aria-label="Weeks of the month">
@@ -192,9 +191,9 @@ async function save() {
             </div>
 
             <div v-if="!pickMonths && !(monthBased && step.every === 1)" class="mt-3">
-              <label class="block w-44"><span class="text-xs font-semibold text-gray-600">{{ yearly ? "Month" : "Starting from" }}</span>
-                <select v-model.number="form.start_month" class="cm-field cm-select mt-1"><option v-for="(m, i) in MONTHS" :key="m" :value="i + 1">{{ m }}</option></select>
-              </label>
+              <div class="w-44"><span class="text-xs font-semibold text-gray-600">{{ yearly ? "Month" : "Starting from" }}</span>
+                <SearchSelect v-model="form.start_month" :options="MONTHS.map((m, i) => ({ value: i + 1, label: m }))" :clearable="false" class="mt-1" />
+              </div>
             </div>
             <div class="mt-2">
               <label class="inline-flex items-center gap-2 text-xs text-gray-600">
@@ -212,13 +211,10 @@ async function save() {
           <!-- 2. Who and what -->
           <section class="space-y-3">
             <div class="grid sm:grid-cols-2 gap-3">
-              <label class="block"><span class="text-xs font-semibold text-gray-600">Department</span>
-                <select v-model="form.department" class="cm-field cm-select mt-1">
-                  <option value="" disabled>Choose…</option>
-                  <option v-for="d in departments" :key="d" :value="d">{{ d }}</option>
-                  <option v-if="form.department && !departments.includes(form.department)" :value="form.department">{{ form.department }}</option>
-                </select>
-              </label>
+              <div><span class="text-xs font-semibold text-gray-600">Department</span>
+                <SearchSelect v-model="form.department" placeholder="Search departments" :clearable="false" class="mt-1"
+                              :options="[...departments, ...(form.department && !departments.includes(form.department) ? [form.department] : [])].map((d) => ({ value: d, label: d }))" />
+              </div>
               <label class="block"><span class="text-xs font-semibold text-gray-600">Activity</span>
                 <input v-model="form.description" class="cm-field mt-1" placeholder="e.g. Regular Fellowship" maxlength="140" />
               </label>
@@ -255,15 +251,12 @@ async function save() {
               </template>
             </div>
             <div class="grid sm:grid-cols-2 gap-3">
-              <label class="block"><span class="text-xs font-semibold text-gray-600">Venue</span>
-                <select v-model="form.venue" class="cm-field cm-select mt-1">
-                  <option :value="null">Off-site / to be decided</option>
-                  <option v-for="v in venues" :key="v.name" :value="v.name">{{ v.name }}</option>
-                </select>
-              </label>
-              <label class="block"><span class="text-xs font-semibold text-gray-600">Worship service</span>
-                <select v-model="form.service_relation" class="cm-field cm-select mt-1"><option v-for="r in RELATIONS" :key="r.value" :value="r.value">{{ r.label }}</option></select>
-              </label>
+              <div><span class="text-xs font-semibold text-gray-600">Venue</span>
+                <SearchSelect v-model="form.venue" :options="venues.map((v) => ({ value: v.name, label: v.name, hint: v.on_premises ? 'In church' : '' }))" placeholder="Off-site / to be decided" class="mt-1" />
+              </div>
+              <div><span class="text-xs font-semibold text-gray-600">Worship service</span>
+                <SearchSelect v-model="form.service_relation" :options="RELATIONS" :clearable="false" class="mt-1" />
+              </div>
             </div>
             <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-700">
               <label class="inline-flex items-center gap-2"><input v-model="form.on_calendar" type="checkbox" :true-value="1" :false-value="0" class="rounded border-gray-300" /> Show on calendar <span class="text-[11px] text-gray-400">(untick for budget-only lines like rent)</span></label>

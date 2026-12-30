@@ -5,6 +5,7 @@ import { useQuery } from "@pinia/colada";
 import { call } from "@/composables/useFrappeApi";
 import { usePersistedRef } from "@/composables/usePersistedRef";
 import AppButton from "@/components/AppButton.vue";
+import DeptBadge from "@/components/DeptBadge.vue";
 import ActivityModal from "@/components/ActivityModal.vue";
 import MarkdownView from "@/components/MarkdownView.vue";
 import { onClickOutside } from "@vueuse/core";
@@ -329,15 +330,14 @@ function openMonth(m) {
               </div>
               <!-- activities: chips on wide screens, dots on phones -->
               <div class="hidden sm:block space-y-0.5 mt-0.5">
-                <button v-for="a in (days[c.date] || []).slice(0, 3)" :key="a.name"
+                <button v-for="a in days[c.date] || []" :key="a.name"
                         class="w-full text-left px-1.5 py-0.5 rounded text-[11px] font-semibold truncate" :class="chipClass(a)"
                         :title="`${a.title} — ${a.department}`" @click.stop="openActivity(a)">
-                  <span v-if="a.conflicts?.length" aria-label="Has conflicts">⚠ </span>{{ !a.all_day && a.start_time && a.start_date === c.date ? fmtTime(a.start_time) + " " : "" }}{{ a.title }}
+                  <span v-if="a.conflicts?.length" aria-label="Has conflicts">⚠ </span><span class="mr-1 px-1 rounded bg-white/80 text-[9px] font-extrabold uppercase">{{ deptShort(a.department) }}</span>{{ !a.all_day && a.start_time && a.start_date === c.date ? fmtTime(a.start_time) + " " : "" }}{{ a.title }}
                 </button>
-                <p v-if="(days[c.date] || []).length > 3" class="text-[10px] font-semibold text-gray-500 px-1">+{{ days[c.date].length - 3 }} more</p>
               </div>
               <div class="sm:hidden flex flex-wrap gap-0.5 mt-1">
-                <span v-for="a in (days[c.date] || []).slice(0, 4)" :key="a.name" class="w-1.5 h-1.5 rounded-full" :class="deptColor(a.department).dot" />
+                <span v-for="a in days[c.date] || []" :key="a.name" class="w-1.5 h-1.5 rounded-full" :class="deptColor(a.department).dot" />
               </div>
             </div>
           </div>
@@ -370,7 +370,7 @@ function openMonth(m) {
               <button class="w-full text-left py-2 flex items-start gap-3 hover:bg-gray-50 rounded-lg px-1" @click="openActivity(a)">
                 <span class="w-1 self-stretch rounded-full" :class="deptColor(a.department).dot" />
                 <span class="min-w-0 flex-1">
-                  <span class="block text-sm font-semibold text-gray-900">{{ a.title }}
+                  <span class="block text-sm font-semibold text-gray-900"><DeptBadge :department="a.department" class="mr-1.5" />{{ a.title }}
                     <span v-if="a.status !== 'Confirmed'" class="ml-1 text-[10px] font-bold uppercase text-gray-400">{{ a.status }}</span>
                   </span>
                   <span class="block text-xs text-gray-500">{{ fmtRange(a) }} · {{ a.department }}<template v-if="a.venue || a.location_details"> · {{ a.venue || a.location_details }}</template></span>
@@ -417,8 +417,9 @@ function openMonth(m) {
           <p v-if="!dayItems.length" class="text-sm text-gray-400">Nothing scheduled.</p>
           <button v-for="a in dayItems" :key="a.name" class="w-full text-left py-1.5 text-sm flex items-center gap-2" @click="openActivity(a)">
             <span class="w-2 h-2 rounded-full" :class="deptColor(a.department).dot" />
+            <DeptBadge :department="a.department" />
             <span class="font-semibold">{{ a.title }}</span>
-            <span class="text-xs text-gray-500">{{ deptShort(a.department) }} · {{ fmtRange(a) }}</span>
+            <span class="text-xs text-gray-500">{{ fmtRange(a) }}</span>
             <span v-if="a.conflicts?.length" class="text-xs text-red-600">⚠ {{ a.conflicts.length }}</span>
           </button>
         </div>
@@ -436,7 +437,7 @@ function openMonth(m) {
                 <span class="block text-lg font-bold text-gray-900 leading-5">{{ Number(a.start_date.slice(8)) }}</span>
               </span>
               <span class="min-w-0 flex-1">
-                <span class="block text-sm font-semibold text-gray-900">{{ a.title }}
+                <span class="block text-sm font-semibold text-gray-900"><DeptBadge :department="a.department" class="mr-1.5" />{{ a.title }}
                   <span v-if="a.status !== 'Confirmed'" class="ml-1 text-[10px] font-bold uppercase text-gray-400">{{ a.status }}</span>
                 </span>
                 <span class="block text-xs text-gray-500">{{ a.department }} · {{ fmtRange(a) }}<template v-if="a.venue || a.location_details"> · {{ a.venue || a.location_details }}</template></span>

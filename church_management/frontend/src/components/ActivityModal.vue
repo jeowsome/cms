@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { call } from "@/composables/useFrappeApi";
 import MathInput from "@/components/MathInput.vue";
 import AppButton from "@/components/AppButton.vue";
+import SearchSelect from "@/components/SearchSelect.vue";
 import { RELATIONS, REPLACES, STATUSES, addDays, fmtRange } from "@/utils/calendar";
 // The editor (Tiptap) is large; load it only when a form opens.
 const MarkdownEditor = defineAsyncComponent(() => import("@/components/MarkdownEditor.vue"));
@@ -32,6 +33,11 @@ const myDepts = computed(() => props.options.my_departments ?? null);
 const departments = computed(() => (myDepts.value === null ? props.options.departments || [] : myDepts.value));
 const isAdmin = computed(() => myDepts.value === null);
 const readOnly = computed(() => props.activity && props.activity.can_edit === false);
+const departmentOptions = computed(() => {
+  const list = [...departments.value];
+  if (form.value?.department && !list.includes(form.value.department)) list.push(form.value.department);
+  return list.map((d) => ({ value: d, label: d }));
+});
 const statusOptions = computed(() =>
   STATUSES.filter((s) => isAdmin.value || s !== "Confirmed" || props.activity?.status === "Confirmed")
 );
@@ -53,8 +59,8 @@ watch(
           start_date: props.defaults.start_date || "",
           end_date: props.defaults.start_date || "",
           all_day: 0,
-          start_time: "14:00",
-          end_time: "17:00",
+          start_time: "",
+          end_time: "",
           venue: "Church",
           location_details: "",
           service_relation: "Separate from worship service",
@@ -193,20 +199,14 @@ async function addVenue() {
           </label>
 
           <div class="grid grid-cols-2 gap-3">
-            <label class="block">
+            <div>
               <span class="text-xs font-semibold text-gray-600">Department</span>
-              <select v-model="form.department" class="cm-field cm-select mt-1">
-                <option value="" disabled>Choose…</option>
-                <option v-for="d in departments" :key="d" :value="d">{{ d }}</option>
-                <option v-if="form.department && !departments.includes(form.department)" :value="form.department">{{ form.department }}</option>
-              </select>
-            </label>
-            <label class="block">
+              <SearchSelect v-model="form.department" :options="departmentOptions" placeholder="Search departments" :clearable="false" class="mt-1" />
+            </div>
+            <div>
               <span class="text-xs font-semibold text-gray-600">Status</span>
-              <select v-model="form.status" class="cm-field cm-select mt-1">
-                <option v-for="s in statusOptions" :key="s" :value="s">{{ s }}</option>
-              </select>
-            </label>
+              <SearchSelect v-model="form.status" :options="statusOptions.map((s) => ({ value: s, label: s }))" :clearable="false" class="mt-1" />
+            </div>
           </div>
 
           <div class="grid grid-cols-2 gap-3">
@@ -234,14 +234,12 @@ async function addVenue() {
           </div>
 
           <div class="grid grid-cols-2 gap-3">
-            <label class="block">
+            <div>
               <span class="text-xs font-semibold text-gray-600">Venue</span>
-              <select v-model="form.venue" class="cm-field cm-select mt-1">
-                <option :value="null">Off-site / to be decided</option>
-                <option v-for="v in options.venues || []" :key="v.name" :value="v.name">{{ v.name }}{{ v.on_premises ? " (church)" : "" }}</option>
-              </select>
+              <SearchSelect v-model="form.venue" :options="(options.venues || []).map((v) => ({ value: v.name, label: v.name, hint: v.on_premises ? 'In church' : '' }))"
+                            placeholder="Off-site / to be decided" class="mt-1" />
               <button v-if="!readOnly && !newVenue" type="button" class="mt-1 text-[11px] font-semibold text-brand-700 hover:underline" @click="newVenue = { name: '', on_premises: 0 }">+ New venue</button>
-            </label>
+            </div>
             <label class="block">
               <span class="text-xs font-semibold text-gray-600">Place details</span>
               <input v-model="form.location_details" type="text" class="cm-field mt-1" placeholder="e.g. Tanay, Rizal" />
@@ -254,12 +252,10 @@ async function addVenue() {
             <AppButton size="sm" variant="ghost" @click="newVenue = null">Cancel</AppButton>
           </div>
 
-          <label class="block">
+          <div>
             <span class="text-xs font-semibold text-gray-600">Worship service</span>
-            <select v-model="form.service_relation" class="cm-field cm-select mt-1">
-              <option v-for="r in RELATIONS" :key="r.value" :value="r.value">{{ r.label }}</option>
-            </select>
-          </label>
+            <SearchSelect v-model="form.service_relation" :options="RELATIONS" :clearable="false" class="mt-1" />
+          </div>
 
           <div class="grid grid-cols-3 gap-3">
             <label class="block">
