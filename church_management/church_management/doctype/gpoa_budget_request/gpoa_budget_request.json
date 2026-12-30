@@ -11,6 +11,8 @@
   "description",
   "column_break_b1",
   "amount",
+  "billing",
+  "monthly_amount",
   "source_of_fund",
   "priority",
   "status",
@@ -59,6 +61,20 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "billing",
+   "fieldtype": "Select",
+   "label": "Billing",
+   "options": "One-time\nMonthly\nActual bill",
+   "default": "One-time",
+   "description": "Monthly: the amount is the monthly amount × 12. Actual bill: paid as billed each month, no fixed amount."
+  },
+  {
+   "fieldname": "monthly_amount",
+   "fieldtype": "Currency",
+   "label": "Monthly Amount",
+   "depends_on": "eval:doc.billing=='Monthly'"
+  },
+  {
    "fieldname": "source_of_fund",
    "fieldtype": "Select",
    "label": "Source of Fund",
@@ -73,7 +89,7 @@
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
-   "options": "Requested\nApproved\nDeclined\nPurchased",
+   "options": "Requested\nApproved\nOn Hold\nDeclined\nPurchased",
    "default": "Requested",
    "in_list_view": 1
   },
@@ -86,7 +102,7 @@
  "index_web_pages_for_search": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-11-23 00:00:00.000000",
+ "modified": "2026-12-30 17:30:00.000000",
  "modified_by": "Administrator",
  "module": "Church Management",
  "name": "GPOA Budget Request",

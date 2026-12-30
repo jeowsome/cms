@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { call } from "@/composables/useFrappeApi";
 import MathInput from "@/components/MathInput.vue";
+import SearchSelect from "@/components/SearchSelect.vue";
 import AppButton from "@/components/AppButton.vue";
 import { deptShort, peso } from "@/utils/calendar";
 
@@ -10,22 +11,37 @@ const props = defineProps({ data: { type: Object, required: true } });
 const emit = defineEmits(["changed"]);
 
 const SOURCES = ["", "General Fund", "White Gift", "Mission", "Benevolence", "Department Funds"];
-const STATUSES = ["Requested", "Approved", "Declined", "Purchased"];
+const STATUSES = ["Requested", "Approved", "On Hold", "Declined", "Purchased"];
+const BILLING = [
+  { value: "One-time", label: "One-time" },
+  { value: "Monthly", label: "Monthly" },
+  { value: "Actual bill", label: "Actual bill" },
+];
+// On hold and declined requests are left out of the totals.
+const counted = (r) => r.status !== "Declined" && r.status !== "On Hold";
 const STATUS_CLASS = {
   Requested: "bg-gray-100 text-gray-600",
   Approved: "bg-emerald-100 text-emerald-700",
+  "On Hold": "bg-amber-100 text-amber-700",
   Declined: "bg-red-100 text-red-600",
   Purchased: "bg-sky-100 text-sky-700",
 };
 const departments = computed(() => props.data.my_departments ?? props.data.departments);
+const departmentOptions = computed(() => departments.value.map((d) => ({ value: d, label: d })));
+const sourceOptions = SOURCES.map((s) => ({ value: s, label: s || "Not decided" }));
 const isAdmin = computed(() => props.data.my_departments === null);
 const rows = computed(() => [...props.data.requests].sort((a, b) => b.priority - a.priority || a.department.localeCompare(b.department)));
 const totals = computed(() => {
-  const t = { all: 0, approved: 0 };
+  const t = { all: 0, approved: 0, sources: {} };
   for (const r of props.data.requests) {
-    if (r.status !== "Declined") t.all += r.amount || 0;
+    if (!counted(r)) continue;
+    t.all += r.amount || 0;
     if (r.status === "Approved" || r.status === "Purchased") t.approved += r.amount || 0;
+    const s = (t.sources[r.source_of_fund || "Not decided"] ??= { amount: 0, bills: [] });
+    s.amount += r.amount || 0;
+    if (r.billing === "Actual bill") s.bills.push(r.description);
   }
+  t.sourceList = Object.entries(t.sources).sort((a, b) => b[1].amount - a[1].amount);
   return t;
 });
 
@@ -36,8 +52,9 @@ function openForm(r = null) {
   errorMsg.value = "";
   form.value = r ? { ...r } : {
     gpoa: props.data.gpoa.name, department: departments.value.length === 1 ? departments.value[0] : "Pasig General",
-    area: "", description: "", amount: null, source_of_fund: "", priority: 0, status: "Requested", notes: "",
+    area: "", description: "", amount: null, billing: "One-time", monthly_amount: null, source_of_fund: "", priority: 0, status: "Requested", notes: "",
   };
+  form.value.billing ||= "One-time";
   form.value.gpoa = props.data.gpoa.name;
 }
 async function save() {
@@ -45,6 +62,9 @@ async function save() {
     errorMsg.value = "Choose the department and describe the request.";
     return;
   }
+  // The server works these out too; set here so the row is right either way.
+  if (form.value.billing === "Monthly") form.value.amount = (form.value.monthly_amount || 0) * 12;
+  else if (form.value.billing === "Actual bill") form.value.amount = 0;
   busy.value = true;
   try {
     await call("church_management.api.gpoa.save_budget_request", { data: JSON.stringify(form.value) });
@@ -74,7 +94,12 @@ async function remove() {
 <template>
   <div>
     <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
-      <p class="text-xs text-gray-500">Requested {{ peso(totals.all) }} · approved {{ peso(totals.approved) }}</p>
+      <div class="min-w-0">
+        <p class="text-xs text-gray-500">Requested {{ peso(totals.all) }} · approved {{ peso(totals.approved) }}</p>
+        <p v-if="totals.sourceList.length" class="mt-0.5 text-xs text-gray-500">
+          <template v-for="([src, s], i) in totals.sourceList" :key="src"><template v-if="i"> · </template><span class="font-semibold text-gray-700">{{ src }}</span> {{ peso(s.amount) }}<template v-if="s.bills.length"> + {{ s.bills.join(", ") }} (actual bill)</template></template>
+        </p>
+      </div>
       <AppButton size="sm" @click="openForm()">+ Budget request</AppButton>
     </div>
     <p v-if="!rows.length" class="p-6 text-center text-sm text-gray-400 bg-white rounded-2xl border border-gray-200">No budget requests yet.</p>
@@ -87,7 +112,11 @@ async function remove() {
           <span class="block text-xs text-gray-500">{{ deptShort(r.department) }}<template v-if="r.area"> · {{ r.area }}</template><template v-if="r.source_of_fund"> · from {{ r.source_of_fund }}</template></span>
         </span>
         <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md" :class="STATUS_CLASS[r.status]">{{ r.status }}</span>
-        <span class="w-24 text-right text-sm font-semibold tabular">{{ r.amount ? peso(r.amount) : "—" }}</span>
+        <span class="w-28 text-right tabular">
+          <span v-if="r.billing === 'Actual bill'" class="text-xs font-semibold text-gray-600">Actual bill</span>
+          <span v-else class="text-sm font-semibold">{{ r.amount ? peso(r.amount) : "—" }}</span>
+          <span v-if="r.billing === 'Monthly' && r.monthly_amount" class="block text-[11px] text-gray-500">{{ peso(r.monthly_amount) }} a month</span>
+        </span>
       </button>
     </div>
 
@@ -99,7 +128,7 @@ async function remove() {
           <div class="space-y-3">
             <div class="grid grid-cols-2 gap-3">
               <label class="block"><span class="text-xs font-semibold text-gray-600">Department</span>
-                <select v-model="form.department" class="cm-field cm-select mt-1"><option v-for="d in departments" :key="d" :value="d">{{ d }}</option></select>
+                <SearchSelect v-model="form.department" :options="departmentOptions" placeholder="Search departments" :clearable="false" class="mt-1" />
               </label>
               <label class="block"><span class="text-xs font-semibold text-gray-600">Area</span>
                 <input v-model="form.area" class="cm-field mt-1" placeholder="e.g. Kitchen, 4th floor" />
@@ -108,12 +137,27 @@ async function remove() {
             <label class="block"><span class="text-xs font-semibold text-gray-600">What is needed</span>
               <input v-model="form.description" class="cm-field mt-1" placeholder="e.g. Mic set for 4th floor" />
             </label>
+            <div>
+              <span class="text-xs font-semibold text-gray-600">Billing</span>
+              <div class="mt-1 grid grid-cols-3 gap-1 p-1 rounded-xl bg-gray-100" role="radiogroup" aria-label="Billing">
+                <button v-for="b in BILLING" :key="b.value" type="button" role="radio" :aria-checked="form.billing === b.value"
+                  class="h-9 rounded-lg text-sm font-semibold transition-colors" :class="form.billing === b.value ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'"
+                  @click="form.billing = b.value">{{ b.label }}</button>
+              </div>
+            </div>
             <div class="grid grid-cols-2 gap-3">
-              <label class="block"><span class="text-xs font-semibold text-gray-600">Amount</span>
+              <label v-if="form.billing === 'Monthly'" class="block"><span class="text-xs font-semibold text-gray-600">Amount a month</span>
+                <MathInput v-model="form.monthly_amount" class="mt-1" />
+                <span class="mt-1 block text-[11px] text-gray-500">Year total {{ peso((form.monthly_amount || 0) * 12) }}</span>
+              </label>
+              <div v-else-if="form.billing === 'Actual bill'" class="block"><span class="text-xs font-semibold text-gray-600">Amount</span>
+                <p class="mt-1 h-10 flex items-center px-3 rounded-xl bg-gray-50 text-sm text-gray-500">Paid as billed each month</p>
+              </div>
+              <label v-else class="block"><span class="text-xs font-semibold text-gray-600">Amount</span>
                 <MathInput v-model="form.amount" class="mt-1" />
               </label>
               <label class="block"><span class="text-xs font-semibold text-gray-600">Source of fund</span>
-                <select v-model="form.source_of_fund" class="cm-field cm-select mt-1"><option v-for="s in SOURCES" :key="s" :value="s">{{ s || "Not decided" }}</option></select>
+                <SearchSelect v-model="form.source_of_fund" :options="sourceOptions" placeholder="Search funds" :clearable="false" class="mt-1" />
               </label>
             </div>
             <div class="grid grid-cols-2 gap-3 items-end">

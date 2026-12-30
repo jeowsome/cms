@@ -96,7 +96,7 @@ function exportCsv() {
         <div class="bg-white rounded-2xl border border-gray-200 p-3">
           <p class="text-[11px] font-semibold text-gray-500">Budget requests</p>
           <p class="text-lg font-bold tabular">{{ peso(data.totals.requests) }}</p>
-          <p class="text-[11px] text-gray-400">{{ data.counts.requests }} requests, not declined</p>
+          <p class="text-[11px] text-gray-400">{{ data.counts.requests }} requests, not declined or on hold</p>
         </div>
       </div>
 

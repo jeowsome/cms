@@ -14,6 +14,7 @@ from frappe.utils import flt, getdate, now_datetime, nowdate
 
 from church_management.api import permissions as perms
 from church_management.church_management import church_calendar as cal
+from church_management.church_management.doctype.gpoa_budget_request.gpoa_budget_request import NOT_COUNTED
 
 METRICS = ["Attendance", "PRC", "Baptism", "Finance"]
 
@@ -28,7 +29,7 @@ REGULAR_FIELDS = [
 	"budget_per_occurrence", "occurrences", "annual_budget", "notes",
 ]
 REQUEST_FIELDS = [
-	"name", "department", "area", "description", "amount", "source_of_fund", "priority", "status", "notes",
+	"name", "department", "area", "description", "amount", "billing", "monthly_amount", "source_of_fund", "priority", "status", "notes",
 ]
 ACTIVITY_FIELDS = cal.ACTIVITY_FIELDS + [
 	"gpoa", "regular_activity", "budget", "transport_needed", "headcount", "notes", "details",
@@ -131,7 +132,7 @@ def _planned_by_department(gpoa):
 		fields=["department", "budget"],
 	):
 		out[a.department]["scheduled"] += flt(a.budget)
-	for b in frappe.get_all("GPOA Budget Request", filters={"gpoa": gpoa, "status": ["!=", "Declined"]}, fields=["department", "amount"]):
+	for b in frappe.get_all("GPOA Budget Request", filters={"gpoa": gpoa, "status": ["not in", NOT_COUNTED]}, fields=["department", "amount"]):
 		out[b.department]["requests"] += flt(b.amount)
 	return dict(out)
 
@@ -602,7 +603,7 @@ def department_budget(year):
 			"end_date": str(a.end_date or a.start_date), "amount": flt(a.budget),
 		})
 	for b in frappe.get_all(
-		"GPOA Budget Request", filters={"gpoa": name, "status": ["!=", "Declined"]},
+		"GPOA Budget Request", filters={"gpoa": name, "status": ["not in", NOT_COUNTED]},
 		fields=["name", "description", "department", "area", "amount", "status"], order_by="creation asc",
 	):
 		d = depts[b.department]
