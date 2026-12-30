@@ -90,6 +90,9 @@ function step(n) {
   month.value = m;
   year.value = y;
 }
+function exportExcel() {
+  window.location.href = `/api/method/church_management.api.calendar_export.export_calendar?year=${year.value}`;
+}
 function goToday() {
   year.value = now.getFullYear();
   month.value = now.getMonth();
@@ -259,6 +262,7 @@ function openMonth(m) {
             <input v-model="showHolidays" type="checkbox" class="rounded border-gray-300" /> Holidays
           </label>
           <AppButton v-if="planner" size="sm" variant="secondary" title="Worship service times" @click="servicesOpen = true">⛪ Services</AppButton>
+          <AppButton v-if="planner" size="sm" variant="secondary" :title="`Download every ${year} activity, a monthly and department summary and the holidays as an Excel file`" @click="exportExcel">⬇ Excel</AppButton>
           <div v-if="planner" ref="addMenuEl" class="relative">
             <AppButton size="sm" :aria-expanded="addMenu" aria-haspopup="menu" @click="addMenu = !addMenu">+ Activity ▾</AppButton>
             <div v-if="addMenu" role="menu" class="absolute left-0 sm:left-auto sm:right-0 mt-1 w-64 z-30 bg-white rounded-xl shadow-xl ring-1 ring-gray-200 p-1 anim-pop">
