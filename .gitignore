@@ -17,3 +17,7 @@ church_management/data/
 
 # Foam notes (server runbooks, kept off the public repo)
 notes/
+
+# spreadsheets and screenshots dropped in the app root (member names, finances) — never commit, repository is public
+/*.xlsx
+/*.png
