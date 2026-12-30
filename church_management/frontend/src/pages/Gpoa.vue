@@ -67,14 +67,10 @@ const stats = computed(() => {
 // ---------- create
 const creating = ref(false);
 async function create() {
-  const prev = data.value?.prev;
-  const msg = prev
-    ? `Start GPOA ${year.value}? ${prev}'s regular activities and goal rows are copied so you can adjust them.`
-    : `Start GPOA ${year.value}?`;
-  if (!confirm(msg)) return;
+  if (!confirm(`Start GPOA ${year.value}? It starts empty: departments add their regular activities and goals for the year, with last year's shown beside them.`)) return;
   creating.value = true;
   try {
-    await call("church_management.api.gpoa.create_gpoa", { year: year.value, copy_previous: 1 });
+    await call("church_management.api.gpoa.create_gpoa", { year: year.value });
     await Promise.all([refetch(), refetchYears()]);
   } catch (e) {
     alert(e.message);
@@ -152,7 +148,7 @@ const STATUS_CLASS = { Planning: "bg-amber-100 text-amber-800", Approved: "bg-em
     <div v-else-if="!data.exists" class="p-8 bg-white rounded-2xl border border-gray-200 text-center">
       <p class="text-gray-700 font-semibold">No GPOA for {{ year }} yet.</p>
       <p class="text-sm text-gray-500 mt-1">
-        {{ data.prev ? `Starting it copies ${data.prev}'s regular activities and goal rows, so you only adjust what changes.` : "Start it to set goals and plan activities." }}
+        {{ data.prev ? `It starts empty. Departments add their goals and regular activities, with ${data.prev}'s shown beside them.` : "Start it to set goals and plan activities." }}
       </p>
       <AppButton v-if="data.can_create" class="mt-4" :loading="creating" @click="create">Start GPOA {{ year }}</AppButton>
       <p v-else class="text-xs text-gray-400 mt-3">Finance Team, the pastor or Pasig Admin starts the year's GPOA.</p>
@@ -216,7 +212,7 @@ const STATUS_CLASS = { Planning: "bg-amber-100 text-amber-800", Approved: "bg-em
 
       <p v-if="data.my_departments" class="mb-3 text-xs text-gray-500">You plan for {{ data.my_departments.join(", ") }}. Other departments are shown read-only.</p>
 
-      <GoalsTab v-if="tab === 'goals'" :data="data" @changed="refetch" />
+      <GoalsTab v-if="tab === 'goals'" :data="data" />
       <RegularTab v-else-if="tab === 'regular'" :data="data" @changed="refetch" />
       <ActivitiesTab v-else-if="tab === 'activities'" :data="data" @changed="refetch" />
       <RequestsTab v-else-if="tab === 'requests'" :data="data" @changed="refetch" />

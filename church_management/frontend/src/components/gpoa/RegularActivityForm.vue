@@ -1,6 +1,7 @@
 <script setup>
 import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { call } from "@/composables/useFrappeApi";
+import MathInput from "@/components/MathInput.vue";
 import AppButton from "@/components/AppButton.vue";
 import { MONTHS, RELATIONS, REPEATS, WEEKDAYS, WEEK_CHOICES, fmtDate, peso, repeatStep, todayIso } from "@/utils/calendar";
 // The editor (Tiptap) is large; load it only when a form opens.
@@ -38,7 +39,7 @@ const form = ref({
 });
 form.value.start_time = form.value.start_time?.slice(0, 5) || "";
 form.value.end_time = form.value.end_time?.slice(0, 5) || "";
-form.value.all_day = form.value.all_day || (props.rule && !form.value.start_time) ? 1 : 0;
+form.value.all_day = form.value.all_day ? 1 : 0;
 form.value.repeat_every ||= 2;
 form.value.repeat_unit ||= "Months";
 form.value.details ||= "";
@@ -121,8 +122,8 @@ async function save() {
     errorMsg.value = "Choose the department and name the activity.";
     return;
   }
-  if (!f.all_day && (!f.start_time || !f.end_time)) {
-    errorMsg.value = "Set the start and end time, or tick All day.";
+  if (!f.all_day && !f.start_time !== !f.end_time) {
+    errorMsg.value = "Set both the start and end time, or leave both blank if the time isn't set yet.";
     return;
   }
   busy.value = true;
@@ -231,10 +232,7 @@ async function save() {
           <!-- 3. Budget -->
           <section class="grid sm:grid-cols-2 gap-3 items-end">
             <label class="block"><span class="text-xs font-semibold text-gray-600">Budget each time</span>
-              <div class="relative mt-1">
-                <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-gray-400">₱</span>
-                <input v-model.number="form.budget_per_occurrence" type="number" min="0" step="50" inputmode="decimal" class="cm-field !pl-7 text-right tabular" placeholder="0" />
-              </div>
+              <MathInput v-model="form.budget_per_occurrence" class="mt-1" />
             </label>
             <div class="h-11 px-3.5 rounded-xl bg-gray-50 flex items-center justify-between text-sm">
               <span class="text-gray-500">× {{ preview.dates.length }} {{ preview.dates.length === 1 ? "time" : "times" }} in {{ year }}</span>
@@ -252,6 +250,8 @@ async function save() {
                 <input v-model="form.start_time" type="time" class="cm-field !w-32" aria-label="Start time" />
                 <span class="text-gray-400 text-sm">to</span>
                 <input v-model="form.end_time" type="time" class="cm-field !w-32" aria-label="End time" />
+                <button v-if="form.start_time || form.end_time" type="button" class="text-xs font-semibold text-gray-500 hover:text-gray-700" @click="form.start_time = form.end_time = ''">Clear</button>
+                <span v-else class="text-[11px] text-gray-400">Time not set: goes on the calendar without the worship-service and venue checks</span>
               </template>
             </div>
             <div class="grid sm:grid-cols-2 gap-3">

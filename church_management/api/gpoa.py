@@ -227,23 +227,15 @@ def get_gpoa(year):
 
 
 @frappe.whitelist()
-def create_gpoa(year, copy_previous=1):
-	"""Start a year's GPOA. Copies last year's regular activities (they
-	usually continue) and lists last year's goal rows with blank targets."""
+def create_gpoa(year, copy_previous=0):
+	"""Start a year's GPOA, empty: departments plan the year's regular
+	activities and goals afresh (last year's are shown beside them).
+	`copy_previous` is accepted for older pages and ignored."""
 	perms.require_planning_admin()
 	year = int(year)
 	if _gpoa_name(year):
 		frappe.throw(_("GPOA {0} already exists.").format(year))
 	doc = frappe.get_doc({"doctype": "GPOA", "year": year, "status": "Planning"}).insert(ignore_permissions=True)
-	prev = _gpoa_name(year - 1)
-	if prev and int(copy_previous):
-		for g in frappe.get_all("GPOA Goal", filters={"gpoa": prev}, fields=["department", "metric"]):
-			frappe.get_doc({"doctype": "GPOA Goal", "gpoa": doc.name, "department": g.department, "metric": g.metric}).insert(ignore_permissions=True)
-		for r in frappe.get_all("GPOA Regular Activity", filters={"gpoa": prev, "active": 1}, fields=REGULAR_FIELDS):
-			r.pop("name")
-			r.pop("occurrences", None)
-			r.pop("annual_budget", None)
-			frappe.get_doc({"doctype": "GPOA Regular Activity", "gpoa": doc.name, **r}).insert(ignore_permissions=True)
 	return doc.name
 
 
@@ -451,9 +443,9 @@ def _rule_values(r):
 	return {
 		"title": r.description,
 		"department": r.department,
-		"all_day": 1 if (r.all_day or not r.start_time) else 0,
+		"all_day": 1 if r.all_day else 0,
 		"start_time": None if (r.all_day or not r.start_time) else r.start_time,
-		"end_time": None if (r.all_day or not r.start_time) else r.end_time,
+		"end_time": None if (r.all_day or not r.start_time) else r.end_time,  # none = time not set
 		"venue": r.venue,
 		"service_relation": r.service_relation or cal.SEPARATE,
 		"budget": flt(r.budget_per_occurrence),

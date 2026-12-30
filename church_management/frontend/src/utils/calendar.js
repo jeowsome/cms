@@ -149,7 +149,7 @@ export function fmtRange(a) {
   const same = !a.end_date || a.end_date === a.start_date;
   const d = same ? fmtDate(a.start_date, { weekday: "short", month: "short", day: "numeric" })
     : `${fmtDate(a.start_date, { weekday: "short", month: "short", day: "numeric" })} – ${fmtDate(a.end_date, { weekday: "short", month: "short", day: "numeric" })}`;
-  const t = a.all_day || !a.start_time ? "" : ` · ${fmtTime(a.start_time)}–${fmtTime(a.end_time)}`;
+  const t = a.all_day ? "" : !a.start_time ? " · time not set" : ` · ${fmtTime(a.start_time)}–${fmtTime(a.end_time)}`;
   return d + t;
 }
 

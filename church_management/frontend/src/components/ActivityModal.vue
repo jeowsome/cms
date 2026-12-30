@@ -1,6 +1,7 @@
 <script setup>
 import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { call } from "@/composables/useFrappeApi";
+import MathInput from "@/components/MathInput.vue";
 import AppButton from "@/components/AppButton.vue";
 import { RELATIONS, REPLACES, STATUSES, addDays, fmtRange } from "@/utils/calendar";
 // The editor (Tiptap) is large; load it only when a form opens.
@@ -227,6 +228,8 @@ async function addVenue() {
               <input v-model="form.start_time" type="time" class="cm-field !w-32" aria-label="Start time" />
               <span class="text-gray-400 text-sm">to</span>
               <input v-model="form.end_time" type="time" class="cm-field !w-32" aria-label="End time" />
+              <button v-if="form.start_time || form.end_time" type="button" class="text-xs font-semibold text-gray-500 hover:text-gray-700" @click="form.start_time = form.end_time = ''">Clear</button>
+              <span v-else class="text-[11px] text-gray-400">Time not set: not checked for clashes</span>
             </template>
           </div>
 
@@ -261,7 +264,7 @@ async function addVenue() {
           <div class="grid grid-cols-3 gap-3">
             <label class="block">
               <span class="text-xs font-semibold text-gray-600">Budget</span>
-              <input v-model.number="form.budget" type="number" min="0" step="50" class="cm-field mt-1" placeholder="0" />
+              <MathInput v-model="form.budget" class="mt-1" />
             </label>
             <label class="block">
               <span class="text-xs font-semibold text-gray-600">Headcount</span>

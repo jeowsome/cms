@@ -25,6 +25,7 @@ TIME_FIELDS = ("start_date", "end_date", "all_day", "start_time", "end_time")
 
 class ChurchActivity(Document):
 	def validate(self):
+		cal.drop_auto_times(self)
 		self.normalise_dates()
 		self.set_gpoa()
 		self.guard_approval()
@@ -45,8 +46,10 @@ class ChurchActivity(Document):
 			self.start_time = None
 			self.end_time = None
 		else:
-			if not (self.start_time and self.end_time):
-				frappe.throw(_("Set a start and end time, or mark the activity as all day."))
+			if bool(self.start_time) != bool(self.end_time):
+				frappe.throw(_("Set both a start and an end time, or leave both blank if the time isn't set yet."))
+			if not self.start_time:
+				return  # time not set yet: allowed, and not checked for clashes
 			start, end = cal.interval(self)
 			if end <= start:
 				frappe.throw(_("The end time must be after the start time."))

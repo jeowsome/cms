@@ -38,7 +38,7 @@ const services = ref(false);
     <div v-else-if="error" class="p-4 bg-red-50 text-red-700 rounded-xl text-sm">{{ error.message }}</div>
     <div v-else-if="!data.exists" class="p-8 bg-white rounded-2xl border border-gray-200 text-center">
       <p class="text-gray-700 font-semibold">No GPOA for {{ year }} yet.</p>
-      <p class="text-sm text-gray-500 mt-1">Start the year's GPOA first; last year's regular activities are copied into it.</p>
+      <p class="text-sm text-gray-500 mt-1">Start the year's GPOA first, then add its regular activities.</p>
       <AppButton class="mt-4" @click="router.push(`/gpoa/${year}`)">Open GPOA {{ year }}</AppButton>
     </div>
     <template v-else>

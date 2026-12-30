@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from "vue";
 import { call } from "@/composables/useFrappeApi";
+import MathInput from "@/components/MathInput.vue";
 import AppButton from "@/components/AppButton.vue";
 import { deptShort, peso } from "@/utils/calendar";
 
@@ -109,7 +110,7 @@ async function remove() {
             </label>
             <div class="grid grid-cols-2 gap-3">
               <label class="block"><span class="text-xs font-semibold text-gray-600">Amount</span>
-                <input v-model.number="form.amount" type="number" min="0" step="50" class="cm-field mt-1" />
+                <MathInput v-model="form.amount" class="mt-1" />
               </label>
               <label class="block"><span class="text-xs font-semibold text-gray-600">Source of fund</span>
                 <select v-model="form.source_of_fund" class="cm-field cm-select mt-1"><option v-for="s in SOURCES" :key="s" :value="s">{{ s || "Not decided" }}</option></select>

@@ -13,6 +13,8 @@ from church_management.church_management import church_calendar as cal
 
 class GPOARegularActivity(Document):
 	def validate(self):
+		# Frappe fills blank times with "now" on insert (the fake 2:42pm–2:42pm).
+		cal.drop_auto_times(self)
 		if self.all_day:
 			self.start_time = None
 			self.end_time = None

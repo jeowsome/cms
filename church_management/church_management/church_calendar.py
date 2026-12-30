@@ -199,6 +199,25 @@ def interval(a):
 	return datetime.combine(sd, st), datetime.combine(ed, et)
 
 
+def drop_auto_times(doc):
+	"""On insert Frappe fills every blank Time field with the current time
+	(HH:MM:SS.ffffff). Times people type never carry fractions of a second,
+	so a new row's fractional times are that filler: blank them again."""
+	if not doc.is_new():
+		return
+	for f in ("start_time", "end_time"):
+		v = doc.get(f)
+		if isinstance(v, str) and "." in v:
+			doc.set(f, None)
+
+
+def time_not_set(a):
+	"""Not all day, but no start/end time yet (e.g. a regular activity whose
+	time the department hasn't decided). Such activities go on the calendar
+	without being checked against worship services or venues."""
+	return not a.get("all_day") and not (to_time(a.get("start_time")) and to_time(a.get("end_time")))
+
+
 def fmt_time(t):
 	t = to_time(t)
 	if not t:
@@ -209,6 +228,8 @@ def fmt_time(t):
 
 def services_overlapping(a, services):
 	"""[(service, date)] for every worship service the activity overlaps."""
+	if time_not_set(a):
+		return []
 	start, end = interval(a)
 	if end <= start:
 		return []
@@ -264,6 +285,8 @@ def conflicts_for(a, others, services, premises):
 				continue
 			if (o.get("service_relation") or SEPARATE) == PART_OF_SERVICE:
 				continue
+			if time_not_set(a) or time_not_set(o):
+				continue
 			if overlaps(a, o):
 				out.append({
 					"kind": "venue",
@@ -308,7 +331,8 @@ def activities_between(from_date, to_date, extra_filters=None, fields=None):
 
 def check(a):
 	"""Conflicts for one activity (dict or doc) against the database."""
-	a = a.as_dict() if hasattr(a, "as_dict") else a
+	# frappe._dict answers every attribute (None), so hasattr is not enough.
+	a = a.as_dict() if callable(getattr(a, "as_dict", None)) else a
 	if not a.get("start_date"):
 		return []
 	others = []
