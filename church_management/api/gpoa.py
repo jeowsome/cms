@@ -33,6 +33,7 @@ REQUEST_FIELDS = [
 ACTIVITY_FIELDS = cal.ACTIVITY_FIELDS + [
 	"gpoa", "regular_activity", "budget", "transport_needed", "headcount", "notes", "details",
 	"location_details", "is_public", "approved_by", "approval_remarks",
+	"sponsored", "sponsored_by", "pledged_amount",
 ]
 
 

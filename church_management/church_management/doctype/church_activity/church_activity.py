@@ -27,6 +27,7 @@ class ChurchActivity(Document):
 	def validate(self):
 		cal.drop_auto_times(self)
 		self.normalise_dates()
+		self.set_sponsorship()
 		self.set_gpoa()
 		self.guard_approval()
 		if self.regular_activity and not self.is_new() and not self.flags.from_generator:
@@ -53,6 +54,14 @@ class ChurchActivity(Document):
 			start, end = cal.interval(self)
 			if end <= start:
 				frappe.throw(_("The end time must be after the start time."))
+
+	def set_sponsorship(self):
+		"""A sponsored activity is paid by whoever pledged, not the church."""
+		if self.sponsored:
+			self.budget = 0
+		else:
+			self.sponsored_by = None
+			self.pledged_amount = 0
 
 	def set_gpoa(self):
 		if not self.gpoa and self.start_date:

@@ -81,7 +81,7 @@ const STATUS_CLASS = {
             <span v-for="(c, i) in a.conflicts || []" :key="i" class="block text-[11px] text-red-600">⚠ {{ c.message }}</span>
           </span>
           <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md" :class="STATUS_CLASS[a.status]">{{ a.status }}</span>
-          <span class="w-20 text-right text-sm font-semibold tabular text-gray-800">{{ a.budget ? peso(a.budget) : "—" }}</span>
+          <span class="w-20 text-right text-sm font-semibold tabular text-gray-800">{{ a.sponsored ? "Sponsored" : a.budget ? peso(a.budget) : "—" }}</span>
         </button>
       </div>
     </section>

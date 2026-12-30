@@ -31,6 +31,9 @@
   "approval_remarks",
   "section_plan",
   "budget",
+  "sponsored",
+  "sponsored_by",
+  "pledged_amount",
   "transport_needed",
   "column_break_a4",
   "headcount",
@@ -199,6 +202,25 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "sponsored",
+   "fieldtype": "Check",
+   "label": "Sponsored",
+   "default": "0",
+   "description": "Someone pledged to cover it, so it takes nothing from the church budget."
+  },
+  {
+   "fieldname": "sponsored_by",
+   "fieldtype": "Data",
+   "label": "Sponsored By",
+   "depends_on": "eval:doc.sponsored"
+  },
+  {
+   "fieldname": "pledged_amount",
+   "fieldtype": "Currency",
+   "label": "Pledged Amount",
+   "depends_on": "eval:doc.sponsored"
+  },
+  {
    "fieldname": "transport_needed",
    "fieldtype": "Check",
    "label": "Needs Transport"
@@ -227,7 +249,7 @@
  "index_web_pages_for_search": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-17 10:00:00.000000",
+ "modified": "2026-12-30 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Church Management",
  "name": "Church Activity",

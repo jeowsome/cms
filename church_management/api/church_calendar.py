@@ -23,7 +23,7 @@ PUBLIC_FIELDS = (
 EDITABLE = (
 	"title", "department", "status", "start_date", "end_date", "all_day", "start_time", "end_time",
 	"venue", "location_details", "service_relation", "budget", "transport_needed", "headcount",
-	"notes", "is_public", "details",
+	"notes", "is_public", "details", "sponsored", "sponsored_by", "pledged_amount",
 )
 # Music scheduling reads these two by name (api/music_schedule.py), so they
 # can be retimed or switched off but not deleted.
@@ -80,7 +80,9 @@ def get_calendar(from_date, to_date, include_proposed=1, include_cancelled=0):
 		# activities marked public in them.
 		filters["is_public"] = 1
 		filters["gpoa"] = ["in", published or [""]]
-	rows = cal.activities_between(from_date, to_date, filters, ACTIVITY_FIELDS if planner else list(PUBLIC_FIELDS))
+	rows = cal.activities_between(
+		from_date, to_date, filters, ACTIVITY_FIELDS if planner else [*PUBLIC_FIELDS, "regular_activity"]
+	)
 
 	# Services replaced (with the pastor's approval) on specific dates.
 	replaced = []
@@ -101,7 +103,8 @@ def get_calendar(from_date, to_date, include_proposed=1, include_cancelled=0):
 			out["can_edit"] = allowed is None or a.department in allowed
 			activities.append(out)
 	else:
-		activities = [_clean(a, PUBLIC_FIELDS) for a in rows]
+		# Members see whether a date is a regular activity, not which rule.
+		activities = [{**_clean(a, PUBLIC_FIELDS), "is_regular": 1 if a.regular_activity else 0} for a in rows]
 
 	return {
 		"activities": activities,

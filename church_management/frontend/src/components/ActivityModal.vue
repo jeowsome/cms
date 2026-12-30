@@ -65,6 +65,9 @@ watch(
           location_details: "",
           service_relation: "Separate from worship service",
           budget: null,
+          sponsored: 0,
+          sponsored_by: "",
+          pledged_amount: null,
           transport_needed: 0,
           headcount: null,
           notes: "",
@@ -73,6 +76,7 @@ watch(
           gpoa: props.defaults.gpoa || null,
         };
     form.value.all_day = form.value.all_day ? 1 : 0;
+    form.value.sponsored = form.value.sponsored ? 1 : 0;
     form.value.details ||= "";
     days.value = spanDays(form.value.start_date, form.value.end_date);
     check();
@@ -233,6 +237,42 @@ async function addVenue() {
             </template>
           </div>
 
+          <div class="space-y-2">
+            <div class="grid grid-cols-3 gap-3">
+              <div>
+                <span class="text-xs font-semibold text-gray-600">Budget</span>
+                <MathInput v-if="!form.sponsored" v-model="form.budget" class="mt-1" />
+                <p v-else class="cm-field mt-1 flex items-center text-sm text-gray-400 bg-gray-50">Sponsored</p>
+              </div>
+              <label class="block">
+                <span class="text-xs font-semibold text-gray-600">Headcount</span>
+                <input v-model.number="form.headcount" type="number" min="0" class="cm-field mt-1" />
+              </label>
+              <label class="flex items-end gap-2 pb-3 text-sm text-gray-700">
+                <input v-model="form.transport_needed" type="checkbox" :true-value="1" :false-value="0" class="rounded border-gray-300" /> Transport
+              </label>
+            </div>
+            <label class="inline-flex items-center gap-2.5 text-sm text-gray-700 cursor-pointer select-none">
+              <button type="button" role="switch" :aria-checked="!!form.sponsored"
+                      class="relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors"
+                      :class="form.sponsored ? 'bg-brand-600' : 'bg-gray-300'"
+                      @click="form.sponsored = form.sponsored ? 0 : 1">
+                <span class="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform" :class="form.sponsored ? 'translate-x-4' : ''" />
+              </button>
+              <span>Sponsored <span class="text-[11px] text-gray-400">(someone pledged to cover it, so no church budget)</span></span>
+            </label>
+            <div v-if="form.sponsored" class="grid grid-cols-2 gap-3 p-3 rounded-xl bg-amber-50/60 ring-1 ring-amber-100">
+              <label class="block">
+                <span class="text-xs font-semibold text-gray-600">Sponsored by</span>
+                <input v-model="form.sponsored_by" type="text" class="cm-field mt-1" placeholder="Name of the person or group" />
+              </label>
+              <div>
+                <span class="text-xs font-semibold text-gray-600">Pledged amount</span>
+                <MathInput v-model="form.pledged_amount" class="mt-1" />
+              </div>
+            </div>
+          </div>
+
           <div class="grid grid-cols-2 gap-3">
             <div>
               <span class="text-xs font-semibold text-gray-600">Venue</span>
@@ -255,20 +295,6 @@ async function addVenue() {
           <div>
             <span class="text-xs font-semibold text-gray-600">Worship service</span>
             <SearchSelect v-model="form.service_relation" :options="RELATIONS" :clearable="false" class="mt-1" />
-          </div>
-
-          <div class="grid grid-cols-3 gap-3">
-            <label class="block">
-              <span class="text-xs font-semibold text-gray-600">Budget</span>
-              <MathInput v-model="form.budget" class="mt-1" />
-            </label>
-            <label class="block">
-              <span class="text-xs font-semibold text-gray-600">Headcount</span>
-              <input v-model.number="form.headcount" type="number" min="0" class="cm-field mt-1" />
-            </label>
-            <label class="flex items-end gap-2 pb-3 text-sm text-gray-700">
-              <input v-model="form.transport_needed" type="checkbox" :true-value="1" :false-value="0" class="rounded border-gray-300" /> Transport
-            </label>
           </div>
 
           <div>

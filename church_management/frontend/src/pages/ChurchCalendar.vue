@@ -6,6 +6,7 @@ import { call } from "@/composables/useFrappeApi";
 import { usePersistedRef } from "@/composables/usePersistedRef";
 import AppButton from "@/components/AppButton.vue";
 import DeptBadge from "@/components/DeptBadge.vue";
+import EventTag from "@/components/EventTag.vue";
 import ActivityModal from "@/components/ActivityModal.vue";
 import MarkdownView from "@/components/MarkdownView.vue";
 import { onClickOutside } from "@vueuse/core";
@@ -27,12 +28,14 @@ const router = useRouter();
 const LOGO = "/assets/church_management/images/jbc-logo-192.png";
 
 const now = new Date();
-const year = ref(now.getFullYear());
-const month = ref(now.getMonth());
+// Kept for the browser tab, so a refresh stays on the month being planned.
+const stateKey = props.publicView ? "cm-cal-public" : "cm-cal";
+const year = usePersistedRef(`${stateKey}-year`, now.getFullYear(), "session");
+const month = usePersistedRef(`${stateKey}-month`, now.getMonth(), "session");
 const view = usePersistedRef(props.publicView ? "cm-cal-view-public" : "cm-cal-view", "month");
 const showProposed = usePersistedRef("cm-cal-proposed", true);
 const hidden = ref(new Set()); // departments filtered out
-const selectedDay = ref(todayIso());
+const selectedDay = usePersistedRef(`${stateKey}-day`, todayIso(), "session");
 
 const { data, isPending, error, refetch } = useQuery({
   key: () => ["church-calendar", year.value, props.publicView, showProposed.value],
@@ -93,17 +96,21 @@ const title = computed(() => (view.value === "year" ? String(year.value) : `${MO
 const grid = computed(() => monthGrid(year.value, month.value));
 const yearGrids = computed(() => MONTHS.map((name, m) => ({ name, m, cells: monthGrid(year.value, m) })));
 
+/** List view: the year's days that have events, grouped by month, each day
+ * with its worship services and its events (multi-day events on each day). */
 const listMonths = computed(() => {
-  const out = [];
-  const months = view.value === "list" ? [...Array(12).keys()] : [month.value];
-  for (const m of months) {
-    const prefix = `${year.value}-${String(m + 1).padStart(2, "0")}`;
-    const items = activities.value
-      .filter((a) => a.start_date.startsWith(prefix) || (a.start_date < prefix && (a.end_date || a.start_date) >= prefix))
-      .sort((a, b) => (a.start_date + (a.start_time || "")).localeCompare(b.start_date + (b.start_time || "")));
-    if (items.length) out.push({ name: MONTHS[m], items });
+  const byMonth = {};
+  for (const date of Object.keys(days.value).sort()) {
+    if (!date.startsWith(`${year.value}-`)) continue;
+    const items = [...days.value[date]].sort((a, b) =>
+      (a.all_day || !a.start_time ? "" : a.start_time).localeCompare(b.all_day || !b.start_time ? "" : b.start_time) || a.title.localeCompare(b.title));
+    (byMonth[Number(date.slice(5, 7)) - 1] ||= []).push({ date, items, services: servicesFor(date) });
   }
-  return out;
+  return Object.keys(byMonth).sort((x, y) => x - y).map((m) => ({
+    name: MONTHS[m],
+    days: byMonth[m],
+    count: new Set(byMonth[m].flatMap((d) => d.items.map((a) => a.name))).size,
+  }));
 });
 
 const dayItems = computed(() => days.value[selectedDay.value] || []);
@@ -371,7 +378,8 @@ function openMonth(m) {
                 <span class="w-1 self-stretch rounded-full" :class="deptColor(a.department).dot" />
                 <span class="min-w-0 flex-1">
                   <span class="block text-sm font-semibold text-gray-900"><DeptBadge :department="a.department" class="mr-1.5" />{{ a.title }}
-                    <span v-if="a.status !== 'Confirmed'" class="ml-1 text-[10px] font-bold uppercase text-gray-400">{{ a.status }}</span>
+                    <EventTag :activity="a" class="ml-1.5" />
+                    <span v-if="a.status === 'Cancelled' || a.status === 'Done'" class="ml-1 text-[10px] font-bold uppercase text-gray-400">{{ a.status }}</span>
                   </span>
                   <span class="block text-xs text-gray-500">{{ fmtRange(a) }} · {{ a.department }}<template v-if="a.venue || a.location_details"> · {{ a.venue || a.location_details }}</template></span>
                   <span v-if="a.service_relation === REPLACES" class="block text-[11px] text-indigo-700">Replaces the worship service{{ planner ? ` · pastor: ${a.pastor_approval || "not asked"}` : "" }}</span>
@@ -379,8 +387,8 @@ function openMonth(m) {
                   <span v-for="(c, i) in a.conflicts || []" :key="i" class="block text-[11px] text-red-600">⚠ {{ c.message }}</span>
                   <MarkdownView v-if="a.details" :text="a.details" compact class="mt-1" />
                 </span>
-                <span v-if="a.regular_activity" class="text-[10px] font-bold text-gray-400 shrink-0" title="Regular activity">↻</span>
-                <span v-if="planner && a.budget" class="text-xs font-semibold text-gray-600 tabular shrink-0">₱{{ Number(a.budget).toLocaleString() }}</span>
+                <span v-if="planner && a.sponsored" class="text-[11px] font-semibold text-amber-700 shrink-0" :title="a.sponsored_by ? `Sponsored by ${a.sponsored_by}` : 'Sponsored'">Sponsored</span>
+                <span v-else-if="planner && a.budget" class="text-xs font-semibold text-gray-600 tabular shrink-0">₱{{ Number(a.budget).toLocaleString() }}</span>
               </button>
             </li>
           </ul>
@@ -419,32 +427,54 @@ function openMonth(m) {
             <span class="w-2 h-2 rounded-full" :class="deptColor(a.department).dot" />
             <DeptBadge :department="a.department" />
             <span class="font-semibold">{{ a.title }}</span>
+            <EventTag :activity="a" />
             <span class="text-xs text-gray-500">{{ fmtRange(a) }}</span>
             <span v-if="a.conflicts?.length" class="text-xs text-red-600">⚠ {{ a.conflicts.length }}</span>
           </button>
         </div>
       </div>
 
-      <!-- LIST -->
-      <div v-else class="space-y-5">
+      <!-- LIST: one card per day that has events -->
+      <div v-else class="space-y-6">
         <p v-if="!listMonths.length" class="text-sm text-gray-400">Nothing scheduled in {{ year }}.</p>
         <section v-for="m in listMonths" :key="m.name">
-          <h3 class="text-xs font-bold uppercase tracking-wide text-gray-500 mb-2">{{ m.name }}</h3>
-          <div class="bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100">
-            <button v-for="a in m.items" :key="a.name" class="w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-gray-50 border-l-4" :class="deptColor(a.department).bar" @click="openActivity(a)">
-              <span class="w-14 shrink-0 text-center">
-                <span class="block text-[10px] font-bold uppercase text-gray-400">{{ fmtDate(a.start_date, { weekday: "short" }) }}</span>
-                <span class="block text-lg font-bold text-gray-900 leading-5">{{ Number(a.start_date.slice(8)) }}</span>
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block text-sm font-semibold text-gray-900"><DeptBadge :department="a.department" class="mr-1.5" />{{ a.title }}
-                  <span v-if="a.status !== 'Confirmed'" class="ml-1 text-[10px] font-bold uppercase text-gray-400">{{ a.status }}</span>
-                </span>
-                <span class="block text-xs text-gray-500">{{ a.department }} · {{ fmtRange(a) }}<template v-if="a.venue || a.location_details"> · {{ a.venue || a.location_details }}</template></span>
-                <span v-for="(c, i) in a.conflicts || []" :key="i" class="block text-[11px] text-red-600">⚠ {{ c.message }}</span>
-              </span>
-              <span v-if="planner && a.budget" class="text-xs font-semibold text-gray-600 tabular">₱{{ Number(a.budget).toLocaleString() }}</span>
-            </button>
+          <h3 class="text-xs font-bold uppercase tracking-wide text-gray-500 mb-2">{{ m.name }} <span class="font-semibold normal-case tracking-normal text-gray-400">· {{ m.count }} {{ m.count === 1 ? "event" : "events" }}</span></h3>
+          <div class="space-y-2">
+            <div v-for="d in m.days" :key="d.date" class="bg-white rounded-2xl border overflow-hidden flex"
+                 :class="d.date === todayIso() ? 'border-brand-300 ring-1 ring-brand-200' : 'border-gray-200'">
+              <div class="w-16 sm:w-20 shrink-0 py-3 text-center border-r border-gray-100" :class="d.date === todayIso() ? 'bg-brand-50' : 'bg-gray-50'">
+                <span class="block text-[10px] font-bold uppercase" :class="d.date === todayIso() ? 'text-brand-700' : 'text-gray-400'">{{ fmtDate(d.date, { weekday: "short" }) }}</span>
+                <span class="block text-2xl font-bold text-gray-900 leading-7">{{ Number(d.date.slice(8)) }}</span>
+                <span class="block text-[10px] font-semibold text-gray-400">{{ fmtDate(d.date, { month: "short" }) }}</span>
+              </div>
+              <div class="min-w-0 flex-1">
+                <p v-if="d.services.length" class="px-3 sm:px-4 pt-2 text-[11px] text-gray-400 truncate">
+                  <span v-for="(sv, i) in d.services" :key="sv.name" :class="sv.replacedBy ? 'line-through' : ''">{{ i ? " · " : "⛪ " }}{{ fmtTime(sv.start_time) }} {{ sv.name }}</span>
+                </p>
+                <ul class="divide-y divide-gray-100">
+                  <li v-for="a in d.items" :key="a.name">
+                    <button class="w-full text-left px-3 sm:px-4 py-2 flex items-start gap-3 hover:bg-gray-50" @click="openActivity(a)">
+                      <span class="w-16 shrink-0 pt-0.5 text-xs font-semibold tabular text-gray-500">
+                        {{ a.all_day ? "All day" : a.start_time ? fmtTime(a.start_time) : "—" }}
+                      </span>
+                      <span class="min-w-0 flex-1">
+                        <span class="block text-sm font-semibold text-gray-900" :class="a.status === 'Cancelled' ? 'line-through text-gray-400' : ''">
+                          <DeptBadge :department="a.department" class="mr-1.5" />{{ a.title }}
+                          <EventTag :activity="a" class="ml-1.5" />
+                          <span v-if="a.status === 'Cancelled' || a.status === 'Done'" class="ml-1 text-[10px] font-bold uppercase text-gray-400 no-underline">{{ a.status }}</span>
+                        </span>
+                        <span v-if="a.venue || a.location_details || (a.end_date && a.end_date !== a.start_date)" class="block text-xs text-gray-500">
+                          <template v-if="a.end_date && a.end_date !== a.start_date">{{ fmtRange(a) }}<template v-if="a.venue || a.location_details"> · </template></template>{{ a.venue || a.location_details }}
+                        </span>
+                        <span v-for="(c, i) in a.conflicts || []" :key="i" class="block text-[11px] text-red-600">⚠ {{ c.message }}</span>
+                      </span>
+                      <span v-if="planner && a.sponsored" class="text-[11px] font-semibold text-amber-700 shrink-0" :title="a.sponsored_by ? `Sponsored by ${a.sponsored_by}` : 'Sponsored'">Sponsored</span>
+                <span v-else-if="planner && a.budget" class="text-xs font-semibold text-gray-600 tabular shrink-0">₱{{ Number(a.budget).toLocaleString() }}</span>
+                    </button>
+                  </li>
+                </ul>
+              </div>
+            </div>
           </div>
         </section>
       </div>
@@ -456,6 +486,7 @@ function openMonth(m) {
         <div class="absolute inset-0 bg-gray-900/40" @click="detail = null" />
         <div class="relative bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full max-w-md p-5 anim-pop">
           <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-semibold ring-1" :class="deptColor(detail.department).chip">{{ detail.department }}</span>
+          <EventTag :activity="detail" class="ml-1.5" />
           <h3 class="mt-2 text-lg font-bold text-gray-900">{{ detail.title }}</h3>
           <p class="text-sm text-gray-600 mt-1">{{ fmtRange(detail) }}</p>
           <p v-if="detail.venue || detail.location_details" class="text-sm text-gray-600">{{ [detail.venue, detail.location_details].filter(Boolean).join(" · ") }}</p>
