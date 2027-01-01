@@ -3,6 +3,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useSongsStore } from "@/stores/songs";
 import { tagClass } from "@/utils/songTags";
+import { SONG_SORTS, groupSongs, playedText } from "@/utils/songSort";
 
 const props = defineProps({
   exclude: { type: Array, default: () => [] }, // song names already chosen
@@ -13,6 +14,7 @@ const store = useSongsStore();
 const search = ref("");
 const language = ref("All");
 const tag = ref("");
+const sort = ref("title");
 const picked = ref([]);
 
 onMounted(() => store.load().catch(() => {}));
@@ -22,14 +24,15 @@ const usedTags = computed(() => {
   return store.tags.filter((t) => used.has(t.name));
 });
 
-const list = computed(() =>
-  store.songs.filter(
+const list = computed(() => {
+  const found = store.songs.filter(
     (s) =>
       (language.value === "All" || s.language === language.value) &&
       (!tag.value || s.tags.includes(tag.value)) &&
       store.matches(s, search.value.trim())
-  )
-);
+  );
+  return groupSongs(found, store.plays, sort.value).flatMap((g) => g.songs);
+});
 
 function toggle(name) {
   if (props.exclude.includes(name)) return;
@@ -53,6 +56,12 @@ function done() {
       <div class="px-5 py-3 border-b border-ink-100 space-y-2">
         <input v-model="search" type="search" placeholder="Search songs…" autofocus
                class="w-full px-3 py-2 bg-ink-50 border border-ink-200 rounded-lg text-sm focus:bg-white focus:border-rose-500 outline-none" />
+        <label class="flex items-center gap-2 text-[11px] font-bold text-ink-500">
+          Sort
+          <select v-model="sort" class="min-h-[36px] flex-1 rounded-lg border border-ink-200 bg-white px-2 text-sm font-semibold text-ink-900 outline-none focus:border-rose-500">
+            <option v-for="o in SONG_SORTS" :key="o.id" :value="o.id">{{ o.label }}</option>
+          </select>
+        </label>
         <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           <div class="flex rounded-lg bg-ink-100 p-0.5 shrink-0">
             <button v-for="l in ['All', 'English', 'Filipino']" :key="l"
@@ -80,6 +89,7 @@ function done() {
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-semibold text-ink-900 truncate">{{ s.title }}</span>
             <span class="block text-[11px] text-ink-500 truncate">{{ s.language }}<template v-if="s.tags.length"> · {{ s.tags.join(", ") }}</template><template v-if="exclude.includes(s.name)"> · already in setlist</template></span>
+            <span v-if="store.plays[s.name]" class="block text-[11px] text-ink-500 truncate">{{ playedText(store.plays[s.name]) }}</span>
           </span>
           <span class="text-[11px] font-bold text-rose-700">{{ s.song_key }}</span>
         </button>

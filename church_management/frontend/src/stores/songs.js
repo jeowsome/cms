@@ -7,6 +7,8 @@ const API = "church_management.api.songs.";
 export const useSongsStore = defineStore("songs", () => {
   const songs = ref([]);
   const tags = ref([]);
+  const plays = ref({}); // song name -> { added, times, last, next }, see api/song_plays.py
+  const playsSince = ref("");
   const loaded = ref(false);
   const loading = ref(false);
 
@@ -16,7 +18,12 @@ export const useSongsStore = defineStore("songs", () => {
     if (loaded.value && !force) return;
     loading.value = true;
     try {
-      const r = await call(API + "list_songs");
+      const [r, p] = await Promise.all([
+        call(API + "list_songs"),
+        call("church_management.api.song_plays.get_plays").catch(() => null), // the library works without it
+      ]);
+      plays.value = p?.songs || {};
+      playsSince.value = p?.since || "";
       songs.value = r.songs || [];
       tags.value = r.tags || [];
       loaded.value = true;
@@ -62,5 +69,5 @@ export const useSongsStore = defineStore("songs", () => {
     return copy.name;
   }
 
-  return { songs, tags, loaded, loading, tagColor, load, loadTags, matches, duplicate, API };
+  return { songs, plays, playsSince, tags, loaded, loading, tagColor, load, loadTags, matches, duplicate, API };
 });

@@ -7,6 +7,8 @@ import { useRealtime } from "@/composables/useRealtime";
 import { useSessionStore } from "@/stores/session";
 import { useSongsStore } from "@/stores/songs";
 import { tagClass } from "@/utils/songTags";
+import { SONG_SORTS, groupSongs, playedText } from "@/utils/songSort";
+import { fmtDate } from "@/utils/musicFormat";
 import MusicHeader from "@/components/MusicHeader.vue";
 import SongTagsModal from "@/components/songs/SongTagsModal.vue";
 
@@ -16,6 +18,8 @@ const store = useSongsStore();
 
 const search = ref("");
 const language = usePersistedRef("cm-songs-language", "All");
+const sort = usePersistedRef("cm-songs-sort", "title");
+const activeSort = computed(() => (SONG_SORTS.some((x) => x.id === sort.value) ? sort.value : "title"));
 const tagFilter = ref([]);
 const reviewOnly = ref(false);
 const lyricHits = ref(new Set());
@@ -31,7 +35,7 @@ onMounted(async () => {
 });
 
 useRealtime("music_team_event", (msg) => {
-  if (["song_saved", "song_deleted", "song_tags_changed"].includes(msg.action)) store.load(true);
+  if (["song_saved", "song_deleted", "song_tags_changed", "setlist_updated"].includes(msg.action)) store.load(true);
 });
 
 let timer = 0;
@@ -70,15 +74,7 @@ const filtered = computed(() => {
   });
 });
 
-const groups = computed(() => {
-  const out = [];
-  for (const s of filtered.value) {
-    const letter = /^[a-z]/i.test(s.title) ? s.title[0].toUpperCase() : "#";
-    if (!out.length || out[out.length - 1].letter !== letter) out.push({ letter, songs: [] });
-    out[out.length - 1].songs.push(s);
-  }
-  return out;
-});
+const groups = computed(() => groupSongs(filtered.value, store.plays, activeSort.value));
 
 function toggleTag(name) {
   tagFilter.value = tagFilter.value.includes(name)
@@ -147,6 +143,16 @@ const usedTags = computed(() => {
             @click="showTags = true"
           >Manage tags</button>
         </div>
+        <div class="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 py-0.5 scrollbar-hide sm:mx-0 sm:px-0" role="group" aria-label="Sort songs">
+          <span class="shrink-0 text-[11px] font-bold text-ink-500">Sort</span>
+          <button
+            v-for="o in SONG_SORTS" :key="o.id"
+            class="min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3 text-xs font-bold transition"
+            :class="activeSort === o.id ? 'bg-rose-700 text-white' : 'bg-white text-ink-700 ring-1 ring-ink-200 hover:ring-ink-300'"
+            :aria-pressed="activeSort === o.id"
+            @click="sort = o.id"
+          >{{ o.label }}</button>
+        </div>
       </div>
 
       <div v-if="error" class="px-6 py-10 text-center text-rose-700 text-sm">{{ error }}</div>
@@ -171,9 +177,9 @@ const usedTags = computed(() => {
       </div>
 
       <div v-else class="pb-10">
-        <div class="px-4 sm:px-6 py-2 text-[11px] text-ink-400">{{ filtered.length }} of {{ store.songs.length }} songs</div>
-        <section v-for="g in groups" :key="g.letter">
-          <div class="px-4 sm:px-6 py-1 bg-ink-50 text-[10px] font-black uppercase tracking-widest text-ink-400 border-y border-ink-100">{{ g.letter }}</div>
+        <div class="px-4 sm:px-6 py-2 text-[11px] text-ink-500">{{ filtered.length }} of {{ store.songs.length }} songs<template v-if="activeSort !== 'title' && activeSort !== 'new' && store.playsSince"> · counted from the setlists, since {{ fmtDate(store.playsSince, { month: "short", day: "numeric", year: "numeric" }) }}</template></div>
+        <section v-for="g in groups" :key="g.label">
+          <div class="px-4 sm:px-6 py-1 bg-ink-50 text-[10px] font-black uppercase tracking-widest text-ink-500 border-y border-ink-100">{{ g.label }}</div>
           <RouterLink
             v-for="s in g.songs" :key="s.name"
             :to="`/music/songs/${encodeURIComponent(s.name)}`"
@@ -192,6 +198,7 @@ const usedTags = computed(() => {
                 {{ s.language }}<span v-if="s.artist"> · {{ s.artist }}</span><span v-if="!s.has_chords" class="text-ink-400"> · lyrics only</span>
                 <span v-if="lyricHits.has(s.name) && !store.matches(s, search.trim())" class="text-rose-600"> · lyrics match</span>
               </div>
+              <div v-if="store.plays[s.name]" class="text-[11px] text-ink-500 truncate">{{ playedText(store.plays[s.name]) }}</div>
             </div>
             <div class="hidden sm:flex flex-wrap justify-end gap-1 max-w-[45%]">
               <span v-for="t in s.tags" :key="t" class="px-2 py-0.5 rounded-full text-[10px] font-bold" :class="tagClass(store.tagColor[t])">{{ t }}</span>
