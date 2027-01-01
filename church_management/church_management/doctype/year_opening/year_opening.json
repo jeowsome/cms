@@ -1,0 +1,134 @@
+{
+ "actions": [],
+ "creation": "2027-01-01 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "year",
+  "status",
+  "confirmed_by",
+  "confirmed_on",
+  "funds",
+  "section_counted",
+  "general_cash_counted",
+  "cash_discrepancy",
+  "column_break_counted",
+  "gcash_counted",
+  "gcash_discrepancy",
+  "section_notes",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "year",
+   "fieldtype": "Int",
+   "label": "Year",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Draft\nConfirmed",
+   "default": "Draft",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "confirmed_by",
+   "fieldtype": "Link",
+   "label": "Confirmed By",
+   "options": "User",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "confirmed_on",
+   "fieldtype": "Datetime",
+   "label": "Confirmed On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "funds",
+   "fieldtype": "Table",
+   "label": "Beginning Balances",
+   "options": "Year Opening Fund"
+  },
+  {
+   "fieldname": "section_counted",
+   "fieldtype": "Section Break",
+   "label": "Counted money"
+  },
+  {
+   "fieldname": "general_cash_counted",
+   "fieldtype": "Currency",
+   "label": "Cash on Hand Counted",
+   "description": "Includes the General fund's declared cash. What is above it is a discrepancy, counted in no fund."
+  },
+  {
+   "fieldname": "cash_discrepancy",
+   "fieldtype": "Currency",
+   "label": "Cash Discrepancy",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_counted",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "gcash_counted",
+   "fieldtype": "Currency",
+   "label": "GCash Counted",
+   "description": "What is above the declared cashless balances is a discrepancy, counted in no fund."
+  },
+  {
+   "fieldname": "gcash_discrepancy",
+   "fieldtype": "Currency",
+   "label": "GCash Discrepancy",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_notes",
+   "fieldtype": "Section Break",
+   "label": ""
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2027-01-01 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Church Management",
+ "name": "Year Opening",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Finance Team",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "format:YO-{year}",
+ "naming_rule": "Expression",
+ "track_changes": 1
+}

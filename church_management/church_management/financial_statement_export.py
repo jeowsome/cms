@@ -31,6 +31,7 @@ from openpyxl.utils import get_column_letter
 from church_management.church_management import creditors as cred
 from church_management.church_management import finance as fin
 from church_management.church_management import fund_summary
+from church_management.church_management import year_opening
 from church_management.www.financial_statement import MONTH_NAMES, get_context
 
 DOC_STATUS = {0: "Draft", 1: "Submitted", 2: "Cancelled"}
@@ -262,7 +263,7 @@ def _ledger(statement, year):
     for g in gl:
         label, fund, cumulative = accounts[g.account]
         in_year = getdate(g.posting_date).year == year
-        if not (in_year or cumulative):
+        if not (in_year or (cumulative and getdate(g.posting_date).year < year)):
             continue
         source = (je_to_collection.get(g.voucher_no) or je_to_wg.get(g.voucher_no)
                   or ("(cancelled entry)" if g.is_cancelled else "(not from a collection)"))
@@ -296,7 +297,7 @@ def _summary_sheet(ws, year, month, st, cols, items, payables):
         ("Creditors", "A line Paid by a creditor is a real expense but takes no church money; we owe the creditor (sheet 'Payables') until a reimbursement repays them from a church account."),
         ("Disbursement status", "Monthly Disbursement documents normally stay in Draft; their items still count. Only cancelled documents are left out."),
         ("Counted in Statement", "Says whether, and how, the statement includes each row. Filter on it to rebuild any total."),
-        ("Funds", "General = Tithes + Offering + Loose + Sunday School. Mission and Benevolence are set aside. White Gift is separate and counted across all years."),
+        ("Funds", "General = Tithes + Offering + Loose + Sunday School. Mission and Benevolence are set aside. White Gift is separate. From 2027 on, Received includes what each fund carried over from the year before."),
         ("Ledger balances", "Come from the GL (sheet 'Ledger Postings'). Claimed disbursements are deducted from the account named as their Source."),
     ])
 
@@ -348,17 +349,17 @@ def _summary_sheet(ws, year, month, st, cols, items, payables):
                       note=f"{sum(1 for i in live if i.claimed)} claimed and {sum(1 for i in live if i.pending)} unclaimed line items. "
                            f"{len(voided)} voided line(s) (₱{sum(i.amount for i in voided):,.2f}) are not counted.")
 
-    fund_rows = [[f["name"], f["received"], f["from_collections"], f["other_postings"], f["claimed"],
+    fund_rows = [[f["name"], f["received"], f.get("opening", 0.0), f["from_collections"], f["other_postings"], f["claimed"],
                   f["available"], f["cash"], f["cashless"], f["pending"], f.get("owed", 0.0), f["projected"],
                   ", ".join(f["overdrawn_accounts"])] for f in st.get("fund_cards") or []]
     if fund_rows:
-        fund_rows.append(["Total"] + [sum(r[k] for r in fund_rows) for k in range(1, 11)] + [""])
+        fund_rows.append(["Total"] + [sum(r[k] for r in fund_rows) for k in range(1, 12)] + [""])
     row = _grid_block(ws, row, f"Funds (as on the statement, year {year})",
-                      ["Fund", "Received (ledger)", "From collections", "Other postings", "Paid from accounts",
+                      ["Fund", "Received (ledger)", "Carried over", "From collections", "Other postings", "Paid from accounts",
                        "Available", "Cash", "Cashless", "Pending", "Owed to creditors", "After pending & payables",
                        "Overdrawn accounts"],
                       fund_rows,
-                      note="Received = GL balance of the fund's cash/cashless accounts. Paid from accounts = claims paid with church money + reimbursements to creditors. "
+                      note="Received = carried over + GL balance of the fund's cash/cashless accounts. Paid from accounts = claims paid with church money + reimbursements to creditors. "
                            "Available = Received − Paid. After pending & payables = Available − Pending − Owed to creditors.")
 
     acct_rows = [[a["name"], a.get("fund") or "—", a["ledger_balance"], a["pending_deductions"],
@@ -369,7 +370,7 @@ def _summary_sheet(ws, year, month, st, cols, items, payables):
     row = _grid_block(ws, row, "Account balances (as on the statement)",
                       ["Account", "Fund", "Ledger balance", "Claimed from it", "Available", "Pending", "After pending"],
                       acct_rows, money_from=2,
-                      note="General Cash = Tithes + Offering + Loose + Sunday School cash ledgers. White Gift is all-years; the rest are this year only.")
+                      note="General Cash = Tithes + Offering + Loose + Sunday School cash ledgers. From 2027 on, each ledger balance includes what was carried over from the year before; in 2026 only White Gift counts earlier years.")
 
     row = _kv_block(ws, row, "Where the money stands (as on the statement)", [
         ("Cash on hand (excl. White Gift)", _f(pos.get("cash"))),
@@ -510,6 +511,7 @@ def _payables_rows(year):
         order_by="posting_date asc, name asc")
     owed_end = cred.outstanding_as_of(end, [p.name for p in pays if p.docstatus == 1])
     owed_start = cred.outstanding_as_of(f"{year - 1}-12-31", [p.name for p in pays if p.docstatus == 1])
+    late = year_opening.late_payables(year)
     rows = []
     for p in pays:
         in_year = getdate(p.posting_date).year == year
@@ -523,10 +525,11 @@ def _payables_rows(year):
                      "section": p.section or "", "payable": p.name, "paid_from": "", "received_by": "",
                      "reference": p.reference or "", "amount": _f(p.amount), "reimbursed": 0.0,
                      "outstanding": owed_end.get(p.name) if p.docstatus == 1 else None,
-                     "counted": p.docstatus == 1,
-                     "counted_label": "Yes" if p.docstatus == 1 else "No (cancelled)"})
-    reimbs = frappe.db.sql("""
-        select r.name, r.docstatus, r.posting_date, r.creditor, r.fund, r.source_account, r.received_by,
+                     "counted": p.docstatus == 1 and p.name not in late,
+                     "counted_label": "No (cancelled)" if p.docstatus != 1 else "No (owed from money held aside)" if p.name in late else "Yes"})
+    held = "ifnull(r.from_held, '')" if frappe.db.has_column("Creditor Reimbursement", "from_held") else "''"
+    reimbs = frappe.db.sql(f"""
+        select {held} as from_held, r.name, r.docstatus, r.posting_date, r.creditor, r.fund, r.source_account, r.received_by,
                r.reference, a.payable, a.amount, p.description, p.purpose, p.department
         from `tabCreditor Reimbursement` r
         join `tabCreditor Reimbursement Allocation` a on a.parent = r.name
@@ -539,9 +542,10 @@ def _payables_rows(year):
                      "date": d, "month": MONTH_NAMES[d.month - 1], "creditor": r.creditor, "fund": r.fund,
                      "purpose": r.purpose, "department": r.department, "description": r.description,
                      "recorded_from": "", "disbursement": "", "section": "", "payable": r.payable,
-                     "paid_from": r.source_account, "received_by": r.received_by, "reference": r.reference or "",
+                     "paid_from": r.source_account or f"Money held aside ({r.from_held})", "received_by": r.received_by, "reference": r.reference or "",
                      "amount": 0.0, "reimbursed": _f(r.amount), "outstanding": None,
-                     "counted": r.docstatus == 1, "counted_label": "Yes" if r.docstatus == 1 else "No (cancelled)"})
+                     "counted": r.docstatus == 1 and not r.from_held,
+                     "counted_label": "No (cancelled)" if r.docstatus != 1 else "No (from money held aside)" if r.from_held else "Yes"})
     rows.sort(key=lambda x: (x["date"], 0 if x["type"] == "Payable" else 1, x["document"]))
     return rows
 
@@ -573,30 +577,35 @@ def _fund_summary_sheet(ws, fsum):
     fs = fsum
     ws["A1"] = f"Fund Summary — {fs['period']}"
     ws["A1"].font = TITLE_FONT
-    ws["A2"] = ("Collections = active GL postings on each fund's cash and cashless accounts (combined; White Gift all years). "
+    ws["A2"] = ("Beginning = what was left of everything before the period. "
+                "Collections = active GL postings on each fund's cash and cashless accounts (combined). "
                 f"Disbursements = committed (Claimed + Unclaimed, Voided excluded). Monthly average = amount ÷ {fs['months']} month(s).")
     ws["A2"].font = MUTED
     row = 4
     c, d = fs["collections"], fs["disbursements"]
     order = ("Mission", "Benevolence", "White Gift", "General")
-    pairs = [("TOTAL COLLECTIONS", c["total"])] + [(f"   {f} Fund", c["by_fund"][f]) for f in order]
+    b, e = fs["beginning"], fs["balance"]
+    pairs = [("BEGINNING BALANCE", b["total"])] + [(f"   {f} Beginning", b["by_fund"][f]) for f in order]
+    pairs += [("TOTAL COLLECTIONS", c["total"])] + [(f"   {f} Fund", c["by_fund"][f]) for f in order]
     pairs += [("TOTAL DISBURSEMENTS", d["total"])] + [(f"   {f} Disbursements", d["by_fund"][f]) for f in order]
     pairs += [(f"      {p}", v) for p, v in d["general_by_purpose"].items()]
-    pairs += [("SURPLUS / (DEFICIT)", fs["surplus"])]
+    pairs += [("SURPLUS / (DEFICIT) OF THE PERIOD", fs["surplus"])]
+    pairs += [("ENDING BALANCE", e["total"])] + [(f"   {f} Ending", e["by_fund"][f]) for f in order]
     row = _kv_block(ws, row, "Summary", [(k, float(v)) for k, v in pairs])
 
-    fund_rows = [[f["fund"], f["collections"], f["disbursements"], f["balance"], f["avg_collections"],
-                  f["avg_disbursements"], f["avg_balance"]] for f in fs["funds"]]
-    fund_rows.append(["Total"] + [sum(r[k] for r in fund_rows) for k in range(1, 7)])
-    row = _grid_block(ws, row, "Per fund", ["Fund", "Collections", "Disbursements", "Balance",
-                      "Avg collections / month", "Avg disbursements / month", "Avg balance / month"], fund_rows)
+    fund_rows = [[f["fund"], f["beginning"], f["collections"], f["disbursements"], f["balance"],
+                  f["avg_collections"], f["avg_disbursements"], f["avg_net"]] for f in fs["funds"]]
+    fund_rows.append(["Total"] + [sum(r[k] for r in fund_rows) for k in range(1, 8)])
+    row = _grid_block(ws, row, "Per fund", ["Fund", "Beginning balance", "Collections", "Disbursements", "Ending balance",
+                      "Avg collections / month", "Avg disbursements / month", "Avg net / month"], fund_rows)
 
-    pos_rows = [[f["fund"], f["collections"], f["paid_out"], f["cash_balance"], f["pending"], f["owed"],
+    pos_rows = [[f["fund"], f["collections"], f["paid_out"], f["cash_balance"], f["pending"] + f["pending_before"], f["owed"],
                  f["after_pending_and_payables"]] for f in fs["funds"]]
     pos_rows.append(["Total"] + [sum(r[k] for r in pos_rows) for k in range(1, 7)])
     row = _grid_block(ws, row, "Where each fund's balance sits", ["Fund", "Collections", "Paid out (church money)",
                       "Cash balance", "Pending claims", "Owed to creditors", "After pending & payables"], pos_rows,
-                      note="Paid out = claimed lines paid by the church + reimbursements to creditors in the period.")
+                      note="Paid out = claimed lines paid by the church + reimbursements to creditors in the period. "
+                           "Cash balance and pending claims include what was carried in from before the period.")
 
     dept_rows = []
     for dd in fs["by_department"]:
@@ -619,7 +628,7 @@ def _fund_summary_sheet(ws, fsum):
         ws.row_dimensions[row].height = max(15, 15 * (text.count("\n") + 1))
         row += 1
     ws.column_dimensions["A"].width = 40
-    for col in "BCDEFG":
+    for col in "BCDEFGH":
         ws.column_dimensions[col].width = 20
 
 

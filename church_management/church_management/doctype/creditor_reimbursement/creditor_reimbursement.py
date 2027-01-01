@@ -1,7 +1,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import flt
+from frappe.utils import flt, getdate
 
 
 class CreditorReimbursement(Document):
@@ -11,12 +11,18 @@ class CreditorReimbursement(Document):
 
 	def validate(self):
 		from church_management.church_management.finance import fund_for_source
+		from church_management.church_management.held_money import held_balance
+		from church_management.church_management.year_opening import late_payables
 
-		if frappe.db.get_value("Account", self.source_account, "account_type") not in ("Cash", "Bank"):
+		if self.from_held:
+			self.source_account = self.fund = None
+		elif frappe.db.get_value("Account", self.source_account, "account_type") not in ("Cash", "Bank"):
 			frappe.throw(_("Paid From must be a cash or cashless account."))
-		self.fund = fund_for_source(self.source_account)
+		else:
+			self.fund = fund_for_source(self.source_account)
 		if not self.allocations:
 			frappe.throw(_("Choose at least one payable to settle."))
+		late = late_payables(getdate(self.posting_date).year)
 		seen = set()
 		for a in self.allocations:
 			p = frappe.db.get_value("Creditor Payable", a.payable,
@@ -28,7 +34,16 @@ class CreditorReimbursement(Document):
 			seen.add(a.payable)
 			if p.creditor != self.creditor:
 				frappe.throw(_("Row {0}: payable {1} is owed to {2}, not {3}.").format(a.idx, a.payable, p.creditor, self.creditor))
-			if p.fund != self.fund:
+			if a.payable in late and not self.from_held:
+				frappe.throw(_(
+					"Row {0}: payable {1} is from before the {2} opening and was recorded after it was confirmed, so no fund "
+					"has money set aside for it. Pay it from the money held aside."
+				).format(a.idx, a.payable, late[a.payable]))
+			if self.from_held and a.payable not in late:
+				frappe.throw(_(
+					"Row {0}: payable {1} is paid by its fund, not by the money held aside. Choose a {2} account."
+				).format(a.idx, a.payable, p.fund))
+			if not self.from_held and p.fund != self.fund:
 				frappe.throw(_(
 					"Row {0}: payable {1} is a {2} fund expense, but {3} is a {4} fund account. "
 					"Pay it from an account of the same fund."
@@ -42,6 +57,10 @@ class CreditorReimbursement(Document):
 				frappe.throw(_("Row {0}: ₱{1:,.2f} is more than the ₱{2:,.2f} still owed on {3}.").format(
 					a.idx, flt(a.amount), flt(p.outstanding_amount), a.payable))
 		self.total_amount = sum(flt(a.amount) for a in self.allocations)
+		if self.from_held and self.docstatus == 0:
+			balance = held_balance(self.from_held)
+			if balance is None or flt(self.total_amount) - balance > 0.005:
+				frappe.throw(_("Only ₱{0:,.2f} is held aside in {1}.").format(flt(balance), self.from_held))
 
 	def before_submit(self):
 		# Re-check against the latest balance (another reimbursement may have
@@ -72,5 +91,5 @@ class CreditorReimbursement(Document):
 			audit.log(doc, field, row, action, {
 				"reimbursed": [None, sign * flt(a.amount)],
 				"outstanding": [flt(p.outstanding_amount) + sign * flt(a.amount), flt(p.outstanding_amount)],
-				"source": [None, self.source_account],
+				"source": [None, self.source_account or f"Held {self.from_held}"],
 			}, self.flags.audit_reason or self.remarks or "", ("Creditor Reimbursement", self.name))

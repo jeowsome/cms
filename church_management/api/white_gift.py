@@ -9,6 +9,7 @@ from frappe import _
 from frappe.utils import cint, escape_html, flt, getdate, nowdate
 
 from church_management.api import permissions as perms
+from church_management.church_management import year_opening
 from church_management import white_gift as wg
 
 WG_FIELDS = ("collection_date", "remarks")
@@ -302,6 +303,8 @@ def set_opening_balance(budget_year, amount, reason):
 	"""Set the hand-counted previous balance of a budget year (audited)."""
 	perms.require_finance()
 	budget_year = cint(budget_year)
+	if year_opening.confirmed(budget_year):
+		frappe.throw(_("The {0} balance is declared in the Year Opening. Change it there.").format(budget_year))
 	amount = flt(amount)
 	name = frappe.db.get_value("White Gift Budget", {"budget_year": budget_year})
 	doc = frappe.get_doc("White Gift Budget", name) if name else frappe.new_doc("White Gift Budget")

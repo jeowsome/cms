@@ -12,11 +12,16 @@ The chain of carried-over balances starts at the first budget year that has a
 White Gift Budget record or a project, so years before the system was used
 never count. Lowering a finished project's budget to what it really cost
 returns the rest to the pool, and the leftover carries into the next year.
+
+A confirmed Year Opening replaces both carried-over amounts: what it declares
+as left from earlier White Gifts is what the year starts with.
 """
 
 import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime
+
+from church_management.church_management import year_opening
 
 
 def collected(year):
@@ -71,7 +76,12 @@ def position(budget_year):
 			"carried_over": carried,
 			"opening_balance": opening_balance(year),
 			"allotted": allotted(year),
+			"from_year_opening": False,
 		}
+		declared = year_opening.confirmed(year)
+		if declared:
+			row.update({"carried_over": 0.0, "from_year_opening": True,
+						"opening_balance": flt((declared.funds.get("White Gift") or {}).get("amount"))})
 		row["available"] = row["collected"] + row["carried_over"] + row["opening_balance"]
 		row["remaining"] = row["available"] - row["allotted"]
 		carried = row["remaining"]

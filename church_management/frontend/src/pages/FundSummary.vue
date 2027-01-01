@@ -5,12 +5,28 @@ import { call } from "@/composables/useFrappeApi";
 import PageHeader from "@/components/PageHeader.vue";
 import AppButton from "@/components/AppButton.vue";
 import CurrencyDisplay from "@/components/CurrencyDisplay.vue";
+import YearSwitcher from "@/components/YearSwitcher.vue";
 
 const today = new Date();
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const fromDate = ref(`${today.getFullYear()}-01-01`);
-const toDate = ref(iso(new Date(today.getFullYear(), today.getMonth() + 1, 0)));
-const applied = ref({ from: fromDate.value, to: toDate.value });
+const thisYear = today.getFullYear();
+const FIRST_YEAR = 2026; // disbursements are complete from here on
+const years = Array.from({ length: Math.max(1, thisYear - FIRST_YEAR + 1) }, (_, i) => FIRST_YEAR + i);
+// A whole year, or up to the end of this month while the year is running
+const yearRange = (y) => ({ from: `${y}-01-01`, to: y === thisYear ? iso(new Date(y, today.getMonth() + 1, 0)) : `${y}-12-31` });
+
+const applied = ref(yearRange(thisYear));
+const fromDate = ref(applied.value.from);
+const toDate = ref(applied.value.to);
+// Picking a year sets From and To; they can still be narrowed by hand
+const year = computed({
+  get: () => Number(applied.value.from.slice(0, 4)),
+  set: (y) => {
+    applied.value = yearRange(y);
+    fromDate.value = applied.value.from;
+    toDate.value = applied.value.to;
+  },
+});
 
 const { data: fs, isPending, error, refetch } = useQuery({
   key: () => ["fund-summary", applied.value.from, applied.value.to],
@@ -23,6 +39,43 @@ function apply() {
 
 const ORDER = ["Mission", "Benevolence", "White Gift", "General"];
 const fundRows = computed(() => (fs.value?.funds || []).slice().sort((a, b) => ORDER.indexOf(a.fund) - ORDER.indexOf(b.fund)));
+
+const longDate = (s) => new Date(`${s}T00:00:00`).toLocaleDateString("en-PH", { month: "long", day: "numeric", year: "numeric" });
+// Last year's White Gift pays for this year's projects, so its balance has two parts
+const wgBeginning = computed(() => fs.value?.beginning?.white_gift || null);
+const wgYear = computed(() => wgBeginning.value && fs.value.from_date.slice(0, 4) === fs.value.to_date.slice(0, 4) ? wgBeginning.value.year + 1 : null);
+
+// Cash, cashless and their total. Rows follow the fund from start to balance;
+// the lower ones say where that balance sits.
+const CHANNELS = ["cash", "cashless"];
+const split = computed(() => !!fs.value?.by_channel); // the server's older answer has totals only
+const trio = (f, key) => [...(split.value ? CHANNELS : []).map((c) => f.by_channel[c][key]), f[key]];
+const wgTrio = (key) => [...(split.value ? CHANNELS : []).map((c) => wgBeginning.value.by_channel[c][key]), wgBeginning.value[key]];
+const any = (vals) => vals.some((v) => Math.abs(v) >= 0.005);
+function fundTable(f) {
+  const wg = f.fund === "White Gift";
+  const rows = [{ label: "Beginning balance", values: trio(f, "beginning") }];
+  if (wg && wgBeginning.value && any(trio(f, "beginning"))) {
+    rows.push({ label: `Collected in ${wgBeginning.value.year}`, values: wgTrio("collected"), sub: true });
+    rows.push({ label: "Left from earlier years", values: wgTrio("left_from_earlier"), sub: true });
+  }
+  rows.push({ label: "Collections", values: trio(f, "collections") }, { label: "Disbursements", values: trio(f, "disbursements") });
+  if (any(trio(f, "adjustment"))) rows.push({ label: "Declared in the Year Opening", values: trio(f, "adjustment") });
+  rows.push({ label: "Balance", values: trio(f, "balance"), strong: true });
+  if (wg && wgYear.value && f.collections) {
+    const spent = trio(f, "disbursements");
+    rows.push({ label: "Left of the beginning balance", values: trio(f, "beginning").map((v, i) => v - spent[i]), sub: true });
+    rows.push({ label: `Collected in ${wgYear.value}, for ${wgYear.value + 1}`, values: trio(f, "collections"), sub: true });
+  }
+  rows.push({ label: "Paid out (church money)", values: trio(f, "paid_out"), sub: true, line: true }, { label: "Pending claims", values: trio(f, "pending"), sub: true });
+  if (any(trio(f, "pending_before"))) rows.push({ label: `Pending from before ${longDate(fs.value.from_date)}`, values: trio(f, "pending_before"), sub: true });
+  rows.push({ label: "Owed to creditors", values: trio(f, "owed"), sub: true });
+  return rows;
+}
+// One side below zero while the fund is fine: money changed hands between the two
+const crossed = (f) => split.value && CHANNELS.find((c) => f.by_channel[c].balance < -0.005);
+const plain = new Intl.NumberFormat("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const amount = (v) => plain.format(Math.abs(v) < 0.005 ? 0 : v).replace("-", "−");
 
 // Comments per fund, saved with the period
 const comments = ref({});
@@ -52,7 +105,9 @@ async function saveComment(fund) {
 
 <template>
   <div class="px-4 sm:px-6 py-4 sm:py-6 max-w-5xl mx-auto w-full">
-    <PageHeader title="Fund Summary" :subtitle="fs ? `${fs.period} · ${fs.months} month${fs.months === 1 ? '' : 's'}` : ''" />
+    <PageHeader title="Fund Summary" :subtitle="fs ? `${fs.period} · ${fs.months} month${fs.months === 1 ? '' : 's'}` : ''">
+      <template #actions><YearSwitcher v-model="year" :years="years" /></template>
+    </PageHeader>
 
     <div class="flex flex-wrap items-end gap-3 mb-5 bg-white rounded-2xl border border-gray-100 p-4">
       <div>
@@ -65,7 +120,7 @@ async function saveComment(fund) {
       </div>
       <AppButton @click="apply">Show</AppButton>
       <p class="text-xs text-gray-500 basis-full">
-        Collections = posted collections (cash + cashless together; White Gift counts all years). Disbursements = claimed + unclaimed lines of the months in range; voided lines are left out.
+        Beginning balance = what was left of everything before the From date. Collections = posted collections. Disbursements = claimed + unclaimed lines of the months in range, by the account they are charged to; voided lines are left out.
       </p>
     </div>
 
@@ -74,10 +129,23 @@ async function saveComment(fund) {
 
     <template v-else-if="fs">
       <!-- Totals -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5" :class="fs.beginning ? 'lg:grid-cols-4' : 'lg:grid-cols-3'">
+        <div v-if="fs.beginning" class="bg-white rounded-2xl border border-gray-100 p-4">
+          <p class="text-[11px] text-sky-700 uppercase tracking-wide font-semibold">Beginning balance</p>
+          <CurrencyDisplay :value="fs.beginning.total" size="lg" />
+          <p v-if="fs.by_channel" class="text-xs text-gray-600 tabular-nums"><span class="whitespace-nowrap">Cash {{ amount(fs.by_channel.cash.beginning) }}</span> · <span class="whitespace-nowrap">Cashless {{ amount(fs.by_channel.cashless.beginning) }}</span></p>
+          <dl class="mt-2 space-y-1 text-sm">
+            <div v-for="f in ORDER" :key="f" class="flex justify-between"><dt class="text-gray-500">{{ f }}</dt><dd><CurrencyDisplay :value="fs.beginning.by_fund[f]" /></dd></div>
+          </dl>
+          <p class="mt-2 text-xs text-gray-500">
+            As of {{ longDate(fs.from_date) }}<template v-if="fs.beginning.opening_year">, from the {{ fs.beginning.opening_year }} opening</template>
+            <RouterLink to="/year-opening" class="text-brand-700 hover:underline ml-1">Year Opening</RouterLink>
+          </p>
+        </div>
         <div class="bg-white rounded-2xl border border-gray-100 p-4">
           <p class="text-[11px] text-emerald-600 uppercase tracking-wide font-semibold">Total collections</p>
           <CurrencyDisplay :value="fs.collections.total" size="lg" />
+          <p v-if="fs.by_channel" class="text-xs text-gray-600 tabular-nums"><span class="whitespace-nowrap">Cash {{ amount(fs.by_channel.cash.collections) }}</span> · <span class="whitespace-nowrap">Cashless {{ amount(fs.by_channel.cashless.collections) }}</span></p>
           <dl class="mt-2 space-y-1 text-sm">
             <div v-for="f in ORDER" :key="f" class="flex justify-between"><dt class="text-gray-500">{{ f }}</dt><dd><CurrencyDisplay :value="fs.collections.by_fund[f]" /></dd></div>
           </dl>
@@ -85,11 +153,21 @@ async function saveComment(fund) {
         <div class="bg-white rounded-2xl border border-gray-100 p-4">
           <p class="text-[11px] text-rose-600 uppercase tracking-wide font-semibold">Total disbursements</p>
           <CurrencyDisplay :value="fs.disbursements.total" size="lg" />
+          <p v-if="fs.by_channel" class="text-xs text-gray-600 tabular-nums"><span class="whitespace-nowrap">Cash {{ amount(fs.by_channel.cash.disbursements) }}</span> · <span class="whitespace-nowrap">Cashless {{ amount(fs.by_channel.cashless.disbursements) }}</span></p>
           <dl class="mt-2 space-y-1 text-sm">
             <div v-for="f in ORDER" :key="f" class="flex justify-between"><dt class="text-gray-500">{{ f }}</dt><dd><CurrencyDisplay :value="fs.disbursements.by_fund[f]" /></dd></div>
           </dl>
         </div>
-        <div class="bg-white rounded-2xl border border-gray-100 p-4">
+        <div v-if="fs.balance" class="bg-white rounded-2xl border border-gray-100 p-4">
+          <p class="text-[11px] uppercase tracking-wide font-semibold" :class="fs.balance.total >= 0 ? 'text-emerald-600' : 'text-rose-600'">Left to spend</p>
+          <CurrencyDisplay :value="fs.balance.total" size="lg" colored />
+          <p v-if="fs.by_channel" class="text-xs text-gray-600 tabular-nums"><span class="whitespace-nowrap">Cash {{ amount(fs.by_channel.cash.balance) }}</span> · <span class="whitespace-nowrap">Cashless {{ amount(fs.by_channel.cashless.balance) }}</span></p>
+          <dl class="mt-2 space-y-1 text-sm">
+            <div v-for="f in ORDER" :key="f" class="flex justify-between"><dt class="text-gray-500">{{ f }}</dt><dd><CurrencyDisplay :value="fs.balance.by_fund[f]" colored /></dd></div>
+          </dl>
+          <p class="mt-2 text-xs text-gray-500">{{ fs.surplus >= 0 ? "Surplus" : "Deficit" }} of this period: <CurrencyDisplay :value="fs.surplus" size="xs" colored /></p>
+        </div>
+        <div v-else class="bg-white rounded-2xl border border-gray-100 p-4">
           <p class="text-[11px] uppercase tracking-wide font-semibold" :class="fs.surplus >= 0 ? 'text-emerald-600' : 'text-rose-600'">{{ fs.surplus >= 0 ? "Surplus" : "Deficit" }}</p>
           <CurrencyDisplay :value="fs.surplus" size="lg" colored />
           <p class="mt-2 text-xs text-gray-500">Total collections − total disbursements.</p>
@@ -99,23 +177,24 @@ async function saveComment(fund) {
       <!-- Per fund -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
         <div v-for="f in fundRows" :key="f.fund" class="bg-white rounded-2xl border border-gray-100 p-4">
-          <div class="flex items-center justify-between mb-2">
-            <h3 class="text-sm font-bold text-gray-900">{{ f.fund }} Fund</h3>
-            <span class="text-[10px] text-gray-400 uppercase tracking-wider">Total · per month</span>
-          </div>
-          <table class="w-full text-sm">
+          <table class="w-full text-xs sm:text-[13px] tabular-nums">
+            <thead>
+              <tr class="text-gray-500">
+                <th scope="col" class="pb-1 text-left text-sm font-bold text-gray-900">{{ f.fund }} Fund</th>
+                <template v-if="split"><th scope="col" class="pb-1 pl-2 text-right font-semibold">Cash</th><th scope="col" class="pb-1 pl-2 text-right font-semibold">Cashless</th></template><th scope="col" class="pb-1 pl-2 text-right font-semibold">Total</th>
+              </tr>
+            </thead>
             <tbody>
-              <tr><td class="text-gray-500 py-0.5">Collections</td><td class="text-right"><CurrencyDisplay :value="f.collections" /></td><td class="text-right text-gray-400"><CurrencyDisplay :value="f.avg_collections" size="xs" /></td></tr>
-              <tr><td class="text-gray-500 py-0.5">Disbursements</td><td class="text-right"><CurrencyDisplay :value="f.disbursements" /></td><td class="text-right text-gray-400"><CurrencyDisplay :value="f.avg_disbursements" size="xs" /></td></tr>
-              <tr class="border-t border-gray-100"><td class="font-semibold py-1">Balance</td><td class="text-right"><CurrencyDisplay :value="f.balance" weight="bold" colored /></td><td class="text-right"><CurrencyDisplay :value="f.avg_balance" size="xs" colored /></td></tr>
+              <tr v-for="r in fundTable(f)" :key="r.label" :class="[r.strong ? 'border-y border-gray-200 font-bold text-gray-900' : r.sub ? 'text-gray-500' : 'text-gray-800', r.line ? 'border-t border-gray-100' : '']">
+                <th scope="row" class="py-1 text-left" :class="[r.strong ? 'font-bold' : 'font-normal']">{{ r.label }}</th>
+                <td v-for="(v, i) in r.values" :key="i" class="py-1 pl-2 text-right whitespace-nowrap" :class="[i === r.values.length - 1 && !r.sub ? 'font-semibold' : '', r.strong && v < -0.005 ? 'text-red-600' : '']">{{ amount(v) }}</td>
+              </tr>
             </tbody>
           </table>
-          <dl class="mt-2 pt-2 border-t border-dashed border-gray-100 text-xs space-y-0.5 text-gray-500">
-            <div class="flex justify-between"><dt>Paid out (church money)</dt><dd><CurrencyDisplay :value="f.paid_out" size="xs" /></dd></div>
-            <div class="flex justify-between"><dt>Pending claims</dt><dd><CurrencyDisplay :value="f.pending" size="xs" /></dd></div>
-            <div class="flex justify-between"><dt>Owed to creditors</dt><dd><CurrencyDisplay :value="f.owed" size="xs" /></dd></div>
-            <div class="flex justify-between font-semibold text-gray-700"><dt>After pending claims &amp; payables</dt><dd><CurrencyDisplay :value="f.after_pending_and_payables" size="xs" colored /></dd></div>
-          </dl>
+          <p v-if="f.collections || f.disbursements" class="mt-1 text-xs text-gray-500">Per month: {{ amount(f.avg_collections) }} collected, {{ amount(f.avg_disbursements) }} disbursed.</p>
+          <p v-if="crossed(f)" class="mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
+            More {{ crossed(f) }} was given out than came in as {{ crossed(f) }}, so part was probably paid with {{ crossed(f) === "cash" ? "cashless" : "cash" }} money. Go by the total.
+          </p>
           <div class="mt-3">
             <label class="block text-[11px] font-semibold text-gray-500 uppercase tracking-wide mb-1">Comments for {{ f.fund }}</label>
             <textarea v-model="comments[f.fund]" rows="3" class="cm-field resize-y text-sm" placeholder="Notes for this period…" />

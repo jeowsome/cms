@@ -20,11 +20,15 @@ def execute(filters=None):
 	]
 	rows = []
 
-	def add(line, amount=None, indent=0, bold=False):
-		rows.append({"line": line, "amount": amount, "avg": round(amount / n, 2) if amount is not None else None,
+	def add(line, amount=None, indent=0, bold=False, avg=True):
+		# A balance is a level, not a flow: no monthly average
+		rows.append({"line": line, "amount": amount, "avg": round(amount / n, 2) if avg and amount is not None else None,
 					 "indent": indent, "bold": 1 if bold else 0})
 
 	order = ("Mission", "Benevolence", "White Gift", "General")
+	add(_("BEGINNING BALANCE"), fs["beginning"]["total"], bold=True, avg=False)
+	for f in order:
+		add(_("{0} Fund").format(f), fs["beginning"]["by_fund"][f], 1, avg=False)
 	add(_("TOTAL COLLECTIONS"), fs["collections"]["total"], bold=True)
 	for f in order:
 		add(_("{0} Fund").format(f), fs["collections"]["by_fund"][f], 1)
@@ -34,17 +38,23 @@ def execute(filters=None):
 		if f == "General":
 			for p, v in fs["disbursements"]["general_by_purpose"].items():
 				add(p, v, 2)
-	add(_("SURPLUS / (DEFICIT)"), fs["surplus"], bold=True)
+	add(_("SURPLUS / (DEFICIT) OF THE PERIOD"), fs["surplus"], bold=True)
+	add(_("ENDING BALANCE"), fs["balance"]["total"], bold=True, avg=False)
+	for f in order:
+		add(_("{0} Fund").format(f), fs["balance"]["by_fund"][f], 1, avg=False)
 	add("")
 	for f in fs["funds"]:
 		add(_("{0} FUND").format(f["fund"].upper()), None, bold=True)
+		add(_("Beginning balance"), f["beginning"], 1, avg=False)
 		add(_("Collections"), f["collections"], 1)
 		add(_("Disbursements"), f["disbursements"], 1)
-		add(_("Balance"), f["balance"], 1, bold=True)
+		add(_("Balance"), f["balance"], 1, bold=True, avg=False)
 		add(_("Paid out (church money)"), f["paid_out"], 1)
 		add(_("Pending claims"), f["pending"], 1)
+		if f["pending_before"]:
+			add(_("Pending claims from before the period"), f["pending_before"], 1, avg=False)
 		add(_("Owed to creditors"), f["owed"], 1)
-		add(_("After pending claims and payables"), f["after_pending_and_payables"], 1)
+		add(_("After pending claims and payables"), f["after_pending_and_payables"], 1, avg=False)
 		comment = (fs.get("comments") or {}).get(f["fund"], {}).get("comments")
 		if comment:
 			for ln in comment.splitlines():
@@ -58,6 +68,7 @@ def execute(filters=None):
 	add(_("DISBURSEMENT PER PURPOSE"), None, bold=True)
 	for p, v in fs["by_purpose"].items():
 		add(p, v, 1)
-	message = _("{0} · {1} month(s). Collections = active GL postings (cash + cashless; White Gift all years). "
+	message = _("{0} · {1} month(s). Beginning = collections − disbursements of everything before the period. "
+				"Collections = active GL postings (cash + cashless). "
 				"Disbursements = Claimed + Unclaimed, Voided excluded.").format(fs["period"], n)
 	return columns, rows, message

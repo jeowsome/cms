@@ -1,11 +1,12 @@
 import frappe
 from frappe import _
 
-from frappe.utils import cint, getdate, nowdate
+from frappe.utils import cint, flt, getdate, nowdate
 
 from church_management.api import permissions as perms
 from church_management.church_management import disbursement_audit as audit
 from church_management.church_management import finance as fin
+from church_management.church_management import year_opening
 
 
 @frappe.whitelist()
@@ -90,9 +91,10 @@ def get_summary(name):
 
 @frappe.whitelist()
 def claim_item(disbursement_name, child_doctype, child_name, received_by=None, received_date=None, source=None,
-               remarks=None, paid_by=None, creditor=None, creditor_paid_date=None, creditor_reference=None):
+               remarks=None, paid_by=None, creditor=None, creditor_paid_date=None, creditor_reference=None, over_reason=None):
     """Mark a disbursement item as claimed — paid with church money, or paid
-    by a creditor on the church's behalf (which records a payable)."""
+    by a creditor on the church's behalf (which records a payable).
+    over_reason: needed when the claim is more than the fund holds."""
     perms.require_finance()
     if not source:
         frappe.throw(_("Source is mandatory when claiming an item"))
@@ -104,10 +106,26 @@ def claim_item(disbursement_name, child_doctype, child_name, received_by=None, r
         frappe.throw(_("This item is already claimed."))
     if fin.state(row) == fin.VOIDED:
         frappe.throw(_("This item is voided. Restore it before claiming."))
+    over = _over_fund(doc, [row], source, paid_by, over_reason)
     _apply_claim(row, received_by, received_date, source, remarks, paid_by, creditor, creditor_paid_date, creditor_reference)
-    doc.flags.line_actions = {row.name: {"action": "Claim"}}
+    doc.flags.line_actions = {row.name: {"action": "Claim", "reason": over}}
     doc.save()
     return _result(doc)
+
+
+def _over_fund(doc, rows, source, paid_by, reason):
+    """No church money leaves when a creditor pays, so only church funds are checked."""
+    if (paid_by or fin.CHURCH) == fin.CREDITOR:
+        return None
+    return year_opening.over_fund_reason(doc, sum(flt(r.amount) for r in rows), source, reason)
+
+
+@frappe.whitelist()
+def get_fund_money(disbursement_name=None):
+    """What each fund holds, has promised and has left; None before a Year Opening is confirmed."""
+    perms.require_finance()
+    d = frappe.db.get_value("Disbursement", disbursement_name, ["year_recorded", "month_recorded"], as_dict=True) if disbursement_name else None
+    return year_opening.fund_money(d.year_recorded, fin.month_index(d.month_recorded)) if d else year_opening.fund_money()
 
 
 def _apply_claim(row, received_by, received_date, source, remarks, paid_by, creditor, creditor_paid_date, creditor_reference):
@@ -134,7 +152,7 @@ def _result(doc, **extra):
 
 @frappe.whitelist()
 def claim_items_bulk(disbursement_name, child_names, received_by=None, received_date=None, source=None, remarks=None,
-                     paid_by=None, creditor=None, creditor_paid_date=None, creditor_reference=None):
+                     paid_by=None, creditor=None, creditor_paid_date=None, creditor_reference=None, over_reason=None):
     """Mark multiple disbursement items as claimed in one save."""
     perms.require_finance()
     child_names = frappe.parse_json(child_names) if isinstance(child_names, str) else child_names
@@ -148,6 +166,8 @@ def claim_items_bulk(disbursement_name, child_names, received_by=None, received_
 
     target = set(child_names)
     matched = set()
+    over = _over_fund(doc, [r for _f, _l, r in fin.iter_lines(doc) if r.name in target and fin.state(r) == fin.UNCLAIMED],
+                      source, paid_by, over_reason)
     for _f, _l, row in fin.iter_lines(doc):
         if row.name in target and fin.state(row) == fin.UNCLAIMED:
             _apply_claim(row, received_by, received_date, source, remarks, paid_by, creditor, creditor_paid_date, creditor_reference)
@@ -157,7 +177,7 @@ def claim_items_bulk(disbursement_name, child_names, received_by=None, received_
     if missing:
         frappe.throw(_("Some items not found, voided or already claimed: {0}").format(", ".join(missing)))
 
-    doc.flags.line_actions = {n: {"action": "Claim"} for n in matched}
+    doc.flags.line_actions = {n: {"action": "Claim", "reason": over} for n in matched}
     doc.save()
     return _result(doc, claimed=list(matched))
 

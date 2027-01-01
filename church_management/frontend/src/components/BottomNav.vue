@@ -71,6 +71,7 @@ const allItems = computed(() => {
         { label: "Disbursements", to: "/disbursements", icon: "wallet", group: "finance" },
         { label: "White Gift", to: "/white-gift", icon: "gift", group: "finance" },
         { label: "Templates", to: "/templates", icon: "layers", group: "finance" },
+        { label: "Finance Report", to: "/finance-report", icon: "chart", group: "finance" },
       ]
     : [];
   const donations = session.hasDonationAccess ? [{ label: "Donations", to: "/donations", icon: "gift", group: "donations" }] : [];

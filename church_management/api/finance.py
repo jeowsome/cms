@@ -83,14 +83,15 @@ def cancel_direct_payable(name, reason):
 
 
 @frappe.whitelist()
-def create_reimbursement(creditor, posting_date, source_account, received_by, allocations, reference=None, remarks=None):
-	"""Pay a creditor back. allocations: [{payable, amount}] — one payable may be paid in part."""
+def create_reimbursement(creditor, posting_date, source_account=None, received_by=None, allocations=None, reference=None, remarks=None, from_held=None):
+	"""Pay a creditor back. allocations: [{payable, amount}] — one payable may be paid in part.
+	from_held: "Cash" or "GCash" to pay an old debt from the money held aside, instead of a fund's account."""
 	perms.require_finance()
 	allocations = frappe.parse_json(allocations) if isinstance(allocations, str) else allocations
 	r = frappe.get_doc({
 		"doctype": "Creditor Reimbursement", "creditor": creditor, "posting_date": posting_date,
-		"source_account": source_account, "received_by": received_by, "reference": reference, "remarks": remarks,
-		"allocations": [{"payable": a["payable"], "amount": flt(a["amount"])} for a in allocations if flt(a.get("amount"))],
+		"source_account": source_account or None, "from_held": from_held or None, "received_by": received_by, "reference": reference, "remarks": remarks,
+		"allocations": [{"payable": a["payable"], "amount": flt(a["amount"])} for a in allocations or [] if flt(a.get("amount"))],
 	})
 	r.insert(ignore_permissions=True)
 	r.submit()

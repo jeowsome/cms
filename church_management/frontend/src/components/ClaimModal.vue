@@ -44,6 +44,21 @@ const { data: accounts } = useQuery({
   query: () => call("church_management.api.disbursement.get_source_accounts"),
 });
 
+// What the fund holds, so a claim for more is noticed before it is made
+const { data: money, refetch: refetchMoney } = useQuery({
+  key: () => ["fund-money", props.disbursementName],
+  query: () => call("church_management.api.disbursement.get_fund_money", { disbursement_name: props.disbursementName }),
+});
+const overReason = ref("");
+// Same rule as finance.fund_for_source on the server
+function fundOf(src) {
+  const s = (src || "").toLowerCase();
+  return s.includes("white gift") ? "White Gift" : s.includes("mission") ? "Mission" : s.includes("benevolence") ? "Benevolence" : "General";
+}
+const fund = computed(() => (source.value && !byCreditor.value && money.value?.funds.find((f) => f.fund === fundOf(source.value))) || null);
+const short = computed(() => (fund.value ? Math.round((totalAmount.value - fund.value.in_fund) * 100) / 100 : 0));
+const isOver = computed(() => short.value > 0);
+
 const totalAmount = computed(() => {
   if (isBulk.value) return props.items.reduce((s, i) => s + (i.amount || 0), 0);
   return props.item?.amount || 0;
@@ -67,6 +82,8 @@ watch(
     creditor.value = "";
     creditorPaidDate.value = receivedDate.value;
     creditorReference.value = "";
+    overReason.value = "";
+    refetchMoney();
   },
   { immediate: true }
 );
@@ -93,6 +110,7 @@ function getDefaultSunday() {
 
 const canSubmit = computed(() =>
   !!source.value &&
+  (!isOver.value || overReason.value.trim().length >= 5) &&
   (byCreditor.value ? !!creditor.value && !!creditorPaidDate.value : !!receivedBy.value && !!receivedDate.value)
 );
 
@@ -104,6 +122,8 @@ async function submit() {
     creditor: byCreditor.value ? creditor.value : null,
     creditor_paid_date: byCreditor.value ? creditorPaidDate.value : null,
     creditor_reference: byCreditor.value ? creditorReference.value : null,
+    // Only when needed: a server from before this rule does not know the field
+    ...(isOver.value ? { over_reason: overReason.value } : {}),
   };
   try {
     let res;
@@ -236,6 +256,19 @@ async function submit() {
                   {{ a.account_name || a.name }}
                 </option>
               </select>
+            </div>
+
+            <p v-if="fund && !isOver" class="!mt-1.5 text-xs text-gray-500">
+              The {{ fund.fund }} fund holds <CurrencyDisplay :value="fund.in_fund" size="xs" />; <CurrencyDisplay :value="-short" size="xs" /> after this claim.
+            </p>
+            <div v-else-if="fund" class="rounded-xl border border-amber-300 bg-amber-50 p-3">
+              <p class="text-sm text-amber-900">
+                The {{ fund.fund }} fund holds <CurrencyDisplay :value="fund.in_fund" />. This claim is <CurrencyDisplay :value="short" /> more.
+              </p>
+              <label class="block mt-2">
+                <span class="block text-xs font-medium text-amber-900 mb-1">Reason to claim it anyway <span class="text-red-500">*</span></span>
+                <textarea v-model="overReason" rows="2" class="cm-field resize-none text-sm" placeholder="e.g. Sunday's collection is not entered yet" />
+              </label>
             </div>
 
             <div v-if="!byCreditor">

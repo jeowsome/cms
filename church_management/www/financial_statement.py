@@ -9,7 +9,9 @@ from frappe.utils import flt, getdate, nowdate
 
 from church_management.church_management import creditors as cred
 from church_management.church_management import finance as fin
+from church_management.church_management import year_opening
 
+FIRST_YEAR = 2026  # the first year on the books
 MONTH_NAMES = fin.MONTH_NAMES
 fund_for_source = fin.fund_for_source
 _sundays = fin.sundays
@@ -177,7 +179,10 @@ def get_context(context):
     context.no_cache = 1
 
     # 1. Filters Setup
-    selected_year = frappe.form_dict.get('year', '2026')
+    years = [str(y) for y in range(FIRST_YEAR, max(FIRST_YEAR, getdate(nowdate()).year) + 1)]
+    selected_year = str(frappe.form_dict.get('year') or years[-1])
+    if selected_year not in years:
+        selected_year = years[-1]
     selected_month = frappe.form_dict.get('month', '')
     group_by = frappe.form_dict.get('group_by', 'Source')
 
@@ -190,7 +195,7 @@ def get_context(context):
     # Initialize basic context
     res = {
         'selected_year': selected_year,
-        'available_years': ['2026'],
+        'available_years': years,
         'selected_month': selected_month,
         'group_by': group_by,
         'group_options': ['Source', 'Purpose', 'Department'],
@@ -292,7 +297,7 @@ def get_context(context):
             if wg_acc:
                 wg_bal = frappe.db.sql(
                     "SELECT COALESCE(sum(debit)-sum(credit),0) FROM `tabGL Entry` "
-                    "WHERE account=%s AND is_cancelled=0", wg_acc
+                    "WHERE account=%s AND is_cancelled=0 AND posting_date <= %s", (wg_acc, f'{selected_year}-12-31')
                 )[0][0] or 0.0
                 fs['funds']['White Gift']['collected'] += wg_bal
 
@@ -361,13 +366,27 @@ def get_context(context):
         for acc, amt in reimbursed_by_account.items():
             account_deductions[acc or ''] = account_deductions.get(acc or '', 0.0) + flt(amt)
         fs['total_reimbursed'] = sum(flt(v) for v in reimbursed_by_account.values())
-        owed_by_fund = cred.owed_by_fund(f'{selected_year}-12-31')
+        owed_by_fund = cred.owed_by_fund(f'{selected_year}-12-31', skip=year_opening.late_payables(selected_year))
         fs['owed_to_creditors'] = sum(owed_by_fund.values())
+
+        # What each account starts the year with (cash and cashless per fund):
+        # the confirmed Year Opening, or else what the books carried over.
+        # 2026 is where the books start; its White Gift counts all years.
+        opening, opening_year = {}, None
+        late = year_opening.late_payables(selected_year)  # paid from money held aside, not by a fund
+        if int(selected_year) > FIRST_YEAR:
+            opening = year_opening.beginning_by_channel(selected_year)
+            opening_year = int(selected_year) - 1
+            # Expenses creditors paid and we had not repaid yet are already out of
+            # the beginning balance; that money is still here until we repay them
+            for fund, amt in cred.owed_by_fund(f'{opening_year}-12-31', skip=late).items():
+                opening[fund]['cash'] += amt
+        res['opening_year'] = opening_year
 
         # Whole-year trend: collections vs disbursements (claimed + unclaimed)
         # per month. Deliberately ignores the month filter — the trend chart
         # always shows the full year so planning has the complete picture.
-        g_running = 0.0
+        g_running = sum(opening.get('General', {}).values())
         for m in res['available_months']:
             m_idx = month_names.index(m) + 1
             g_in = gen_in_by_month.get(m, 0.0)
@@ -474,8 +493,8 @@ def get_context(context):
             if cumulative:
                 result = frappe.db.sql(
                     "SELECT COALESCE(sum(debit)-sum(credit),0) FROM `tabGL Entry` "
-                    "WHERE account=%s AND is_cancelled=0",
-                    account_name
+                    "WHERE account=%s AND is_cancelled=0 AND posting_date <= %s",
+                    (account_name, f'{selected_year}-12-31')
                 )
             else:
                 result = frappe.db.sql(
@@ -496,12 +515,13 @@ def get_context(context):
             elif label == 'General Cashless':
                 sources = ['General Cashless - JBC'] + sources
             kind = 'white_gift' if fund == 'White Gift' else channel
-            display_accounts.append((label, ledgers, sources, cumulative, kind, fund))
+            carried = flt(opening.get(fund, {}).get(channel))
+            display_accounts.append((label, ledgers, sources, cumulative and not opening, kind, fund, carried))
 
         pos = res['position']
         matched_sources = set()
-        for label, ledger_accounts, deduction_sources, cumulative, kind, fund in display_accounts:
-            ledger_balance = sum(get_gl_balance(a, cumulative=cumulative) for a in ledger_accounts if a)
+        for label, ledger_accounts, deduction_sources, cumulative, kind, fund, carried in display_accounts:
+            ledger_balance = carried + sum(get_gl_balance(a, cumulative=cumulative) for a in ledger_accounts if a)
             deduction = sum(account_deductions.get(s, 0.0) for s in deduction_sources if s)
             pending = sum(account_unclaimed.get(s, 0.0) for s in set(deduction_sources) if s)
             matched_sources.update(s for s in deduction_sources if s)
@@ -511,11 +531,14 @@ def get_context(context):
                 parts = [
                     {'name': a.rsplit(' - ', 1)[0], 'balance': get_gl_balance(a, cumulative=cumulative)}
                     for a in ledger_accounts if a
-                ] if len(ledger_accounts) > 1 else []
+                ] if len(ledger_accounts) > 1 or carried else []
+                if carried:
+                    parts.insert(0, {'name': f'Carried over from {opening_year}', 'balance': carried})
                 res['account_balances'].append({
                     'name': label,
                     'parts': parts,
                     'ledger_balance': ledger_balance,
+                    'opening': carried,
                     'pending_deductions': deduction,
                     'effective_balance': ledger_balance - deduction,
                     'pending': pending,
@@ -557,7 +580,8 @@ def get_context(context):
         for fund in ('General', 'Mission', 'Benevolence', 'White Gift'):
             accts = [a for a in res['account_balances'] if a.get('fund') == fund]
             received = sum(a['ledger_balance'] for a in accts)
-            from_collections = received if fund == 'White Gift' else fs['funds'][fund]['collected']
+            carried = sum(a['opening'] for a in accts)
+            from_collections = received - carried if fund == 'White Gift' else fs['funds'][fund]['collected']
             available = sum(a['effective_balance'] for a in accts)
             pending = fs['funds'][fund]['unclaimed']
             owed = owed_by_fund.get(fund, 0.0)
@@ -565,7 +589,8 @@ def get_context(context):
                 'name': fund,
                 'received': received,
                 'from_collections': from_collections,
-                'other_postings': received - from_collections,
+                'opening': carried,
+                'other_postings': received - carried - from_collections,
                 'claimed': sum(a['pending_deductions'] for a in accts),
                 'available': available,
                 'cash': sum(a['effective_balance'] for a in accts if a['channel'] == 'cash'),
@@ -578,6 +603,8 @@ def get_context(context):
                 'overdrawn_accounts': [a['name'] for a in accts if a['effective_balance'] < 0],
             })
         res['fund_cards'] = fund_cards
+        # The White Gift figure at the top shows the same money as its card
+        fs['funds']['White Gift']['collected'] = next(f['received'] for f in fund_cards if f['name'] == 'White Gift')
 
         # What can actually be spent. Only the General fund is unrestricted —
         # Mission and Benevolence are set aside for their purpose, White Gift

@@ -32,6 +32,9 @@ const routes = [
   { path: "/overdue", name: "OverdueReview", component: () => import("@/pages/OverdueReview.vue"), meta: { requiresAuth: true, requiresFinance: true } },
   { path: "/creditors", name: "Creditors", component: () => import("@/pages/Creditors.vue"), meta: { requiresAuth: true, requiresFinance: true } },
   { path: "/fund-summary", name: "FundSummary", component: () => import("@/pages/FundSummary.vue"), meta: { requiresAuth: true, requiresFinance: true } },
+  { path: "/year-opening", name: "YearOpening", component: () => import("@/pages/YearOpening.vue"), meta: { requiresAuth: true, requiresFinance: true } },
+  { path: "/cash-on-hand", name: "CashOnHand", component: () => import("@/pages/CashOnHand.vue"), meta: { requiresAuth: true, requiresFinance: true } },
+  { path: "/finance-report", name: "FinanceReport", component: () => import("@/pages/FinanceReport.vue"), meta: { requiresAuth: true, requiresFinance: true } },
   { path: "/audit-log", name: "AuditLog", component: () => import("@/pages/AuditLog.vue"), meta: { requiresAuth: true, requiresFinance: true } },
   { path: "/disbursements/:name", name: "DisbursementForm", component: () => import("@/pages/DisbursementForm.vue"), props: true, meta: { requiresAuth: true, requiresFinance: true } },
 

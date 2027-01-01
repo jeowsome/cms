@@ -52,7 +52,7 @@
    "fieldname": "action",
    "fieldtype": "Select",
    "label": "Action",
-   "options": "Claim\nReverse Claim\nEdit Claim\nVoid\nUnvoid\nAmount Edit\nFund Change\nPurpose Change\nDepartment Change\nPaid By Change\nLine Edit\nLine Added\nLine Deleted\nPayable Created\nPayable Updated\nPayable Cancelled\nReimbursement\nReimbursement Cancelled",
+   "options": "Claim\nReverse Claim\nEdit Claim\nVoid\nUnvoid\nAmount Edit\nFund Change\nPurpose Change\nDepartment Change\nPaid By Change\nLine Edit\nLine Added\nLine Deleted\nPayable Created\nPayable Updated\nPayable Cancelled\nReimbursement\nReimbursement Cancelled\nOpening Confirmed\nOpening Reopened\nHeld Money In\nHeld Money Out\nHeld Money Cancelled",
    "read_only": 1,
    "in_list_view": 1,
    "in_standard_filter": 1
@@ -154,7 +154,7 @@
  "index_web_pages_for_search": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-11-21 03:00:00.000000",
+ "modified": "2027-01-01 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Church Management",
  "name": "Disbursement Audit Log",

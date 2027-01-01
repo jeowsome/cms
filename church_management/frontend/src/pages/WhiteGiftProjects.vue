@@ -136,7 +136,7 @@ function fmtDateTime(v) {
               <dd><CurrencyDisplay :value="pos.collected" /></dd>
             </div>
             <!-- The first year in the system has nothing to carry over by itself: the counted balance below is its carryover. -->
-            <div v-if="pos.first_budget_year < year" class="flex justify-between gap-3">
+            <div v-if="pos.first_budget_year < year && !pos.from_year_opening" class="flex justify-between gap-3">
               <dt class="text-gray-600">
                 Carried over from {{ year - 1 }}
                 <span class="block text-[11px] text-gray-400">What was left after the {{ year - 1 }} projects.</span>
@@ -145,12 +145,13 @@ function fmtDateTime(v) {
             </div>
             <div class="flex justify-between gap-3">
               <dt class="text-gray-600">
-                {{ pos.first_budget_year < year ? "Previous balance (counted)" : `Carried over from ${year - 1}` }}
-                <button type="button" class="text-[11px] text-brand-700 font-semibold hover:underline ml-1" @click="openBalance">Adjust</button>
+                {{ pos.first_budget_year < year && !pos.from_year_opening ? "Previous balance (counted)" : `Carried over from ${year - 1}` }}
+                <RouterLink v-if="pos.from_year_opening" to="/year-opening" class="text-[11px] text-brand-700 font-semibold hover:underline ml-1">Year Opening</RouterLink>
+                <button v-else type="button" class="text-[11px] text-brand-700 font-semibold hover:underline ml-1" @click="openBalance">Adjust</button>
                 <button v-if="data.opening_history.length" type="button" class="text-[11px] text-gray-500 hover:underline ml-2" @click="showHistory = !showHistory">
                   {{ showHistory ? "Hide" : "History" }} ({{ data.opening_history.length }})
                 </button>
-                <span class="block text-[11px] text-gray-400">{{ pos.first_budget_year < year ? "Actual count of earlier balances, added on top." : "What was left of earlier White Gifts, counted by hand." }}</span>
+                <span class="block text-[11px] text-gray-400">{{ pos.from_year_opening ? "What was left of earlier White Gifts, as confirmed by finance." : pos.first_budget_year < year ? "Actual count of earlier balances, added on top." : "What was left of earlier White Gifts, counted by hand." }}</span>
               </dt>
               <dd><CurrencyDisplay :value="pos.opening_balance" /></dd>
             </div>

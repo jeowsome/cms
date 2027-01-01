@@ -47,21 +47,37 @@ const reimb = ref(null);
 async function openReimburse(creditor) {
   const items = await call(API + "get_open_payables", { creditor });
   reimb.value = {
-    creditor, posting_date: todayIso, source_account: "", received_by: "", reference: "", remarks: "",
+    creditor, posting_date: todayIso, source_account: "", received_by: "", reference: "", remarks: "", from_held: "",
     items: items.map((i) => ({ ...i, pay: 0 })),
   };
 }
+// Debts from before the year's opening are paid from the money held aside
+// (Cash on Hand), not by a fund: one or the other per reimbursement.
+const HELD = { "held:Cash": "Cash", "held:GCash": "GCash" };
+const payFrom = computed({
+  get: () => (reimb.value?.from_held ? "held:" + reimb.value.from_held : reimb.value?.source_account || ""),
+  set: (v) => {
+    reimb.value.from_held = HELD[v] || "";
+    reimb.value.source_account = HELD[v] ? "" : v || "";
+    for (const i of reimb.value.items) if (!canPay(i)) i.pay = 0;
+  },
+});
+const payOptions = computed(() => [
+  ...(reimb.value?.items.some((i) => i.from_held) ? Object.values(HELD).map((c) => ({ value: "held:" + c, label: `Held aside: ${c}`, hint: "Money in no fund" })) : []),
+  ...(accounts.value || []).map((a) => ({ value: a.name, label: a.account_name || a.name, hint: a.account_name ? a.name : "" })),
+]);
 const reimbFund = computed(() => (reimb.value?.source_account ? FUND_OF(reimb.value.source_account) : null));
+const canPay = (i) => (reimb.value.from_held ? i.from_held : !reimbFund.value || (!i.from_held && i.fund === reimbFund.value));
 const reimbTotal = computed(() => (reimb.value?.items || []).reduce((s, i) => s + (Number(i.pay) || 0), 0));
 const busy = ref(false);
 async function submitReimburse() {
   const r = reimb.value;
   const allocations = r.items.filter((i) => Number(i.pay) > 0).map((i) => ({ payable: i.name, amount: Number(i.pay) }));
-  if (!r.source_account || !r.received_by || !allocations.length) return alert("Choose the account, who received it, and at least one amount.");
+  if (!payFrom.value || !r.received_by || !allocations.length) return alert("Choose the account, who received it, and at least one amount.");
   busy.value = true;
   try {
     const name = await call(API + "create_reimbursement", {
-      creditor: r.creditor, posting_date: r.posting_date, source_account: r.source_account,
+      creditor: r.creditor, posting_date: r.posting_date, source_account: r.source_account, from_held: r.from_held,
       received_by: r.received_by, reference: r.reference, remarks: r.remarks, allocations: JSON.stringify(allocations),
     });
     alert(`Reimbursement ${name} recorded.`);
@@ -181,7 +197,7 @@ function ageClass(d) {
           <tbody class="divide-y divide-gray-50">
             <tr v-for="h in history.rows" :key="h.document">
               <td class="py-1.5 pr-2 whitespace-nowrap">{{ h.date }}</td>
-              <td class="py-1.5 pr-2">{{ h.description }}<span class="block text-gray-400">{{ h.document }} · {{ h.fund }}</span></td>
+              <td class="py-1.5 pr-2">{{ h.description }}<span class="block text-gray-400">{{ h.document }}{{ h.fund ? ` · ${h.fund}` : "" }}</span></td>
               <td class="py-1.5 pr-2 text-right"><CurrencyDisplay v-if="h.increase" :value="h.increase" size="xs" /></td>
               <td class="py-1.5 pr-2 text-right"><CurrencyDisplay v-if="h.decrease" :value="h.decrease" size="xs" /></td>
               <td class="py-1.5 text-right"><CurrencyDisplay :value="h.balance" size="xs" weight="bold" /></td>
@@ -210,21 +226,22 @@ function ageClass(d) {
             </div>
             <div>
               <label class="block text-[11px] font-semibold text-gray-500 uppercase mb-1">Paid from (account) <span class="text-red-500">*</span></label>
-              <SearchSelect v-model="reimb.source_account" :options="(accounts || []).map((a) => ({ value: a.name, label: a.account_name || a.name, hint: a.account_name ? a.name : '' }))" placeholder="Select account…" />
+              <SearchSelect v-model="payFrom" :options="payOptions" placeholder="Select account…" />
             </div>
             <div><label class="block text-[11px] font-semibold text-gray-500 uppercase mb-1">Received by (their side) <span class="text-red-500">*</span></label><input v-model="reimb.received_by" class="cm-field" /></div>
             <div>
               <p class="text-[11px] font-semibold text-gray-500 uppercase mb-1">Items to settle</p>
               <div v-for="i in reimb.items" :key="i.name" class="flex items-center gap-2 py-1.5 border-b border-gray-50"
-                   :class="reimbFund && i.fund !== reimbFund ? 'opacity-40' : ''">
+                   :class="canPay(i) ? '' : 'opacity-40'">
                 <div class="flex-1 text-xs">
                   {{ i.description }}
-                  <span class="block text-gray-400">{{ i.fund }} · owed <CurrencyDisplay :value="i.outstanding" size="xs" /></span>
+                  <span class="block text-gray-400">{{ i.from_held ? "From money held aside" : i.fund }} · owed <CurrencyDisplay :value="i.outstanding" size="xs" /></span>
                 </div>
-                <button class="text-[10px] font-bold text-brand-600 uppercase" :disabled="reimbFund && i.fund !== reimbFund" @click="i.pay = i.outstanding">All</button>
-                <input v-model.number="i.pay" type="number" min="0" step="0.01" class="cm-field w-28 text-right tabular" :disabled="reimbFund && i.fund !== reimbFund" />
+                <button class="text-[10px] font-bold text-brand-600 uppercase" :disabled="!canPay(i)" @click="i.pay = i.outstanding">All</button>
+                <input v-model.number="i.pay" type="number" min="0" step="0.01" class="cm-field w-28 text-right tabular" :disabled="!canPay(i)" />
               </div>
-              <p v-if="reimbFund" class="text-[11px] text-gray-500 mt-1">Only {{ reimbFund }} fund items can be paid from this account.</p>
+              <p v-if="reimb.from_held" class="text-[11px] text-gray-500 mt-1">Only bills from before the year's opening can be paid from the money held aside.</p>
+              <p v-else-if="reimbFund" class="text-[11px] text-gray-500 mt-1">Only {{ reimbFund }} fund items can be paid from this account.</p>
             </div>
           </div>
           <div class="px-5 py-4 border-t border-gray-100 flex items-center gap-3">

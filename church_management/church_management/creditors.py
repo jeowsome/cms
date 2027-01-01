@@ -21,6 +21,7 @@ from frappe.utils import flt, getdate, nowdate
 
 from church_management.church_management import disbursement_audit as audit
 from church_management.church_management import finance as fin
+from church_management.church_management import year_opening
 
 
 # ---------------------------------------------------------------- payable state
@@ -178,6 +179,7 @@ def who_we_owe(as_of=None, creditor=None):
 				"reference", "source_type", "disbursement", "section"],
 		order_by="posting_date asc, name asc")
 	out_map = outstanding_as_of(as_of, [p.name for p in pays])
+	late = year_opening.late_payables(as_of.year)
 	by = {}
 	for p in pays:
 		bal = out_map.get(p.name, 0.0)
@@ -185,7 +187,7 @@ def who_we_owe(as_of=None, creditor=None):
 			continue
 		c = by.setdefault(p.creditor, {"creditor": p.creditor, "outstanding": 0.0, "items": []})
 		c["outstanding"] += bal
-		c["items"].append({**p, "outstanding": bal, "reimbursed": flt(p.amount) - bal,
+		c["items"].append({**p, "from_held": p.name in late, "outstanding": bal, "reimbursed": flt(p.amount) - bal,
 						   "age_days": (as_of - getdate(p.posting_date)).days})
 	rows = sorted(by.values(), key=lambda c: -c["outstanding"])
 	for c in rows:
@@ -201,10 +203,11 @@ def creditor_history(creditor, from_date=None, to_date=None):
 		rows.append({"date": p.posting_date, "type": "Paid for us", "document": p.name, "doctype": "Creditor Payable",
 					 "description": p.description, "fund": p.fund, "reference": p.reference,
 					 "disbursement": p.disbursement, "increase": flt(p.amount), "decrease": 0.0})
+	held = ["from_held"] if frappe.db.has_column("Creditor Reimbursement", "from_held") else []
 	for r in frappe.get_all("Creditor Reimbursement", filters={"creditor": creditor, "docstatus": 1},
-			fields=["name", "posting_date", "total_amount", "source_account", "fund", "reference", "received_by"]):
+			fields=["name", "posting_date", "total_amount", "source_account", "fund", "reference", "received_by", *held]):
 		rows.append({"date": r.posting_date, "type": "We repaid", "document": r.name, "doctype": "Creditor Reimbursement",
-					 "description": f"From {r.source_account} · received by {r.received_by}", "fund": r.fund,
+					 "description": f"From {r.source_account or 'money held aside (' + (r.get('from_held') or '') + ')'} · received by {r.received_by}", "fund": r.fund,
 					 "reference": r.reference, "disbursement": None, "increase": 0.0, "decrease": flt(r.total_amount)})
 	rows.sort(key=lambda x: (getdate(x["date"]), 0 if x["increase"] else 1, x["document"]))
 	bal = 0.0
@@ -218,18 +221,31 @@ def creditor_history(creditor, from_date=None, to_date=None):
 
 
 def reimbursed_by_account(from_date, to_date):
-	"""Cash that left each source account to repay creditors, by reimbursement date."""
+	"""Cash that left each source account to repay creditors, by reimbursement
+	date. Repaid from money held aside: no fund account moved (see held_money)."""
 	if not fin.schema_ready():
 		return {}
 	return dict(frappe.db.sql(
 		"""select source_account, sum(total_amount) from `tabCreditor Reimbursement`
-		where docstatus = 1 and posting_date between %s and %s group by source_account""",
+		where docstatus = 1 and posting_date between %s and %s and source_account is not null and source_account != ''
+		group by source_account""",
 		(from_date, to_date)))
 
 
-def owed_by_fund(as_of=None, payable_names=None):
-	"""Outstanding payables per fund."""
-	out_map = outstanding_as_of(as_of, payable_names)
+def repaid(payable_names, from_date, to_date):
+	"""[(payable, source account, amount)] repaid from the funds' accounts in the dates."""
+	if not payable_names or not fin.schema_ready():
+		return []
+	return frappe.db.sql(
+		"""select a.payable, r.source_account, a.amount from `tabCreditor Reimbursement Allocation` a
+		join `tabCreditor Reimbursement` r on r.name = a.parent
+		where r.docstatus = 1 and ifnull(r.source_account, '') != '' and a.payable in %s and r.posting_date between %s and %s""",
+		(tuple(payable_names), from_date, to_date))
+
+
+def owed_by_fund(as_of=None, payable_names=None, skip=()):
+	"""Outstanding payables per fund, without those in `skip`."""
+	out_map = {k: v for k, v in outstanding_as_of(as_of, payable_names).items() if k not in skip}
 	if not out_map:
 		return {}
 	funds = dict(frappe.get_all("Creditor Payable", filters={"name": ["in", list(out_map)]},

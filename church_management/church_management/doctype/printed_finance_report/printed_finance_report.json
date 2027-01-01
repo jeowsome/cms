@@ -1,0 +1,90 @@
+{
+ "actions": [],
+ "autoname": "field:year",
+ "creation": "2027-01-01 15:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "year",
+  "collected",
+  "white_gift",
+  "spent",
+  "source"
+ ],
+ "fields": [
+  {
+   "fieldname": "year",
+   "fieldtype": "Int",
+   "label": "Year",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "collected",
+   "fieldtype": "Currency",
+   "label": "Total Collection",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "As printed. Includes White Gift, mission donations and miscellaneous collections."
+  },
+  {
+   "fieldname": "white_gift",
+   "fieldtype": "Currency",
+   "label": "White Gift Collected",
+   "in_list_view": 1,
+   "description": "Part of the total collection."
+  },
+  {
+   "fieldname": "spent",
+   "fieldtype": "Currency",
+   "label": "Total Expenses",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "As printed. Includes White Gift expenses."
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Data",
+   "label": "Printed In",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Which report the figures come from."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2027-01-01 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Church Management",
+ "name": "Printed Finance Report",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Finance Team",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "delete": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "year",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

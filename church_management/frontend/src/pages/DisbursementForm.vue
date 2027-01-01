@@ -8,6 +8,7 @@ import AppButton from "@/components/AppButton.vue";
 import CurrencyDisplay from "@/components/CurrencyDisplay.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import WeekTab from "@/components/WeekTab.vue";
+import FundMoney from "@/components/FundMoney.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -27,6 +28,13 @@ const {
 } = useQuery({
   key: () => ["disbursement", route.params.name],
   query: () => call("church_management.api.disbursement.get_detail", { name: route.params.name }),
+  enabled: () => route.params.name !== "new",
+});
+
+// Null until a Year Opening is confirmed
+const { data: fundMoney, refetch: refetchMoney } = useQuery({
+  key: () => ["fund-money", route.params.name],
+  query: () => call("church_management.api.disbursement.get_fund_money", { disbursement_name: route.params.name }),
   enabled: () => route.params.name !== "new",
 });
 
@@ -231,6 +239,7 @@ const status = computed(() => {
 
 function onClaimed() {
   refetch();
+  refetchMoney();
   if (historyOpen.value) refetchHistory();
 }
 </script>
@@ -377,6 +386,8 @@ function onClaimed() {
           </div>
         </Transition>
       </div>
+
+      <FundMoney v-if="fundMoney" :money="fundMoney" />
 
       <!-- Tabs + Content -->
       <div v-if="weeks.length" class="bg-white rounded-2xl border border-gray-100 overflow-hidden shadow-sm">

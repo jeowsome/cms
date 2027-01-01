@@ -8,6 +8,7 @@
   "creditor",
   "posting_date",
   "source_account",
+  "from_held",
   "fund",
   "column_break_r1",
   "received_by",
@@ -40,8 +41,16 @@
    "fieldtype": "Link",
    "label": "Paid From (Source Account)",
    "options": "Account",
-   "reqd": 1,
-   "link_filters": "[[\"Account\",\"is_group\",\"=\",0],[\"Account\",\"account_type\",\"in\",[\"Cash\",\"Bank\"]]]"
+   "link_filters": "[[\"Account\",\"is_group\",\"=\",0],[\"Account\",\"account_type\",\"in\",[\"Cash\",\"Bank\"]]]",
+   "mandatory_depends_on": "eval:!doc.from_held",
+   "depends_on": "eval:!doc.from_held"
+  },
+  {
+   "fieldname": "from_held",
+   "fieldtype": "Select",
+   "label": "Paid From Money Held Aside",
+   "options": "\nCash\nGCash",
+   "description": "For debts recorded after the year's opening was confirmed. No fund pays them."
   },
   {
    "fieldname": "fund",
@@ -102,7 +111,7 @@
  "index_web_pages_for_search": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-11-21 03:00:00.000000",
+ "modified": "2027-01-01 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Church Management",
  "name": "Creditor Reimbursement",
