@@ -9,7 +9,10 @@
   "collected",
   "white_gift",
   "spent",
-  "source"
+  "source",
+  "money_on_hand",
+  "breakdown_final",
+  "lines"
  ],
  "fields": [
   {
@@ -51,11 +54,31 @@
    "reqd": 1,
    "in_list_view": 1,
    "description": "Which report the figures come from."
+  },
+  {
+   "fieldname": "money_on_hand",
+   "fieldtype": "Currency",
+   "label": "Money on Hand at Year End",
+   "description": "As printed. Leave it at zero when the report does not show it."
+  },
+  {
+   "fieldname": "breakdown_final",
+   "fieldtype": "Check",
+   "label": "The Expense Breakdown Is Final",
+   "default": "1",
+   "description": "Untick it when expenses were left under Miscellaneous. The insights then compare only the total."
+  },
+  {
+   "fieldname": "lines",
+   "fieldtype": "Table",
+   "label": "Lines of the Report",
+   "options": "Printed Finance Report Line",
+   "description": "Collection: Tithes, Offering, Loose, Sunday School, Mission, Benevolence, White Gift, Mission Donations, Misc. Collection. Expense: each item as printed."
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2027-01-01 15:00:00.000000",
+ "modified": "2027-01-02 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Church Management",
  "name": "Printed Finance Report",

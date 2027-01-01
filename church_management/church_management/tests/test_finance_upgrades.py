@@ -21,6 +21,7 @@ from church_management.api import year_opening as yapi
 from church_management.church_management import creditors as cred
 from church_management.church_management import disbursement_audit as audit
 from church_management.church_management import finance as fin
+from church_management.church_management import finance_insights
 from church_management.church_management import finance_report
 from church_management.church_management import fund_summary
 from church_management.church_management import held_money
@@ -612,3 +613,81 @@ class TestFinanceUpgrades(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, add, year=1998, spent=0)
 		frappe.set_user("Guest")
 		self.assertRaises(frappe.PermissionError, papi.get)
+
+	# ---------------------------------------------------------- finance insights
+
+	def test_insights_add_up_to_the_other_reports(self):
+		with patch("church_management.church_management.finance_insights.nowdate", return_value="2027-01-15"):
+			out = finance_insights.compute()
+		s = fund_summary.compute("2026-01-01", "2026-12-31", with_comments=False)
+		self.assertEqual((out["year"], out["whole"]), (2026, True))  # January 2027 is not finished
+		t, c, d = out["totals"], s["collections"], s["disbursements"]
+		self.assertAlmostEqual(t["received"], c["total"] - c["by_fund"]["White Gift"], 2)
+		self.assertAlmostEqual(t["left"] + t["new_gift"], s["balance"]["total"], 2)
+		self.assertAlmostEqual(sum(out["spent_by"].values()), d["total"], 2)
+		# What flows into each fund flows out of it
+		for f in fin.FUNDS:
+			into = sum(v for _a, b, v in out["flow"] if b == f"fund:{f}")
+			self.assertAlmostEqual(into, sum(v for a, _b, v in out["flow"] if a == f"fund:{f}"), 2, f)
+		tones = [finance_insights.TONES.index(i["tone"]) for i in out["insights"]]
+		self.assertEqual(tones, sorted(tones))
+		self.assertTrue(all(i["source"] and i["text"] for i in out["insights"]))
+
+	def test_insights_follow_the_year_so_far(self):
+		"""In April the year covers January to March, against the same months."""
+		with patch("church_management.church_management.finance_insights.nowdate", return_value="2026-04-10"):
+			self.assertEqual(finance_insights.years(), [2026])
+			out = finance_insights.compute(2026)
+		s = fund_summary.compute("2026-01-01", "2026-03-31", with_comments=False)
+		self.assertEqual((out["until"], out["whole"], out["plan"], out["chain"]), ("March", False, None, None))
+		self.assertAlmostEqual(sum(out["spent_by"].values()), s["disbursements"]["total"], 2)
+		giving = next(i for i in out["insights"] if i["key"] == "giving")
+		self.assertIn("same months of 2025", giving["text"])
+		with patch("church_management.church_management.finance_insights.nowdate", return_value="2026-01-20"):
+			self.assertEqual(finance_insights.compute(), {"years": [], "year": None})
+
+	def test_insight_rules(self):
+		r = finance_insights.correlation
+		line = [(i, i * 2) for i in range(1, 8)]
+		self.assertAlmostEqual(r(line), 1)
+		self.assertAlmostEqual(r([(x, -y) for x, y in line]), -1)
+		self.assertIsNone(r(line[:5]))
+		self.assertIsNone(r([(1, y) for _x, y in line]))  # one side never changes
+		self.assertEqual(finance_insights.peso(-1234.6), "−₱1,235")
+		self.assertEqual(finance_insights._and(["A", "B", "C"]), "A, B and C")
+		self.assertEqual([finance_insights.last_month(y, "2027-03-05") for y in (2026, 2027, 2028)], [12, 2, 0])
+
+	def test_checklist_finds_what_is_missing(self):
+		def state():
+			return {c["key"]: c for c in finance_insights.checks(YEAR, f"{YEAR}-04-02")}
+
+		before = state()
+		self.assertFalse(before["sundays"]["ok"])
+		self.assertIn("January, February and March", before["disbursements"]["detail"])
+		self.make_doc(expenses=[
+			{"description": "Test Rent", "amount": 1000, "source": GEN_CASH, "purpose": "Rent", "department": "Pasig General"},
+			{"description": "No purpose", "amount": 50, "source": GEN_CASH, "department": "Pasig General"},
+		])
+		now = state()
+		self.assertIn("January and February.", now["disbursements"]["detail"])
+		self.assertIn("₱1,050", now["unclaimed"]["detail"])
+		self.assertIn("1 item, ₱50", now["purposes"]["detail"])
+		self.assertFalse(now["opening"]["ok"])
+		for c in now.values():
+			self.assertTrue(frappe.db.exists("DocType", c["doctype"]), c["doctype"])
+
+	def test_printed_report_lines_are_compared(self):
+		doc = frappe.get_doc({"doctype": "Printed Finance Report", "year": 1998, "collected": 1000, "white_gift": 200, "spent": 900, "source": "Test",
+							  "lines": [{"section": "Collection", "item": "Tithes", "amount": 700}, {"section": "Collection", "item": "White Gift", "amount": 200},
+										{"section": "Collection", "item": "Misc. Collection", "amount": 100}, {"section": "Expense", "item": "White Gift", "amount": 150},
+										{"section": "Expense", "item": "Rent", "amount": 750}]}).insert()
+		p = finance_insights.printed_reports()
+		self.assertEqual((p[1998].services, p[1998].exp["White Gift"]), (700, 150))
+		self.assertEqual(finance_insights._spent(1998, list(range(1, 13)), {}, p), (750, "printed"))
+		self.assertEqual(finance_insights._spent(1998, [1, 2], {}, p), (None, None))  # a printed report has no months
+		row = next(r for r in finance_insights.agreement({}, p) if r["year"] == 1998)
+		self.assertEqual((row["services_printed"], row["services"], row["spent_printed"]), (700, None, 900))
+		frappe.local.message_log = []
+		doc.lines[0].amount = 650
+		doc.save()
+		self.assertIn("950", str(frappe.local.message_log))  # said, not refused

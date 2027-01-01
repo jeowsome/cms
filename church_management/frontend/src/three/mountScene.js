@@ -1,7 +1,8 @@
 /**
  * Runs a three.js scene as a backdrop inside `host`, without getting in the way:
  * about 30 frames a second, never while off screen or in a hidden tab, and it
- * steps aside (onGone) when the browser can't draw it well.
+ * steps aside (onGone) when the browser can't draw it well. `still` draws one
+ * finished picture and never moves, for people who asked for less motion.
  *
  * `make()` returns { scene, camera, resize(w, h, dpr), frame(seconds), ...rest }.
  * Load this file with import(), so three.js never holds up a page.
@@ -10,9 +11,9 @@ import { WebGLRenderer } from "three";
 
 const FRAME_MS = 31;
 
-export function mountScene(host, make, { onReady, onGone } = {}) {
+export function mountScene(host, make, { onReady, onGone, antialias = false, still = false } = {}) {
   // Throws without WebGL, or when it would be drawn by the processor alone.
-  const renderer = new WebGLRenderer({ alpha: true, antialias: false, powerPreference: "low-power", failIfMajorPerformanceCaveat: true });
+  const renderer = new WebGLRenderer({ alpha: true, antialias, powerPreference: "low-power", failIfMajorPerformanceCaveat: true });
   renderer.setClearColor(0x000000, 0);
   const canvas = renderer.domElement;
   canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
@@ -30,6 +31,7 @@ export function mountScene(host, make, { onReady, onGone } = {}) {
     renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
     view.resize(width, height, dpr);
+    if (still) view.frame(1e3);
     renderer.render(view.scene, view.camera); // resizing clears the canvas
   };
   const draw = (now) => {
@@ -41,7 +43,7 @@ export function mountScene(host, make, { onReady, onGone } = {}) {
     renderer.render(view.scene, view.camera);
   };
   const update = () => {
-    const run = !gone && visible && !document.hidden;
+    const run = !still && !gone && visible && !document.hidden;
     if (run && !raf) {
       last = performance.now();
       raf = requestAnimationFrame(draw);

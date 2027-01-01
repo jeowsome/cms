@@ -1,0 +1,51 @@
+/* The finance report's look, taken from the "JBC finances 2026" poster. */
+.fr { background: #fff; color: #10243a; font: 16px/1.5 "Work Sans Variable", system-ui, sans-serif; overflow-x: clip; }
+.fr h1, .fr h2, .fr .fr-h3, .fr .fr-big, .fr .fr-sub, .fr .fr-head, .fr .fr-ask { font-family: "Outfit Variable", system-ui, sans-serif; line-height: 1.1; text-wrap: balance; }
+.fr h1 { font-size: clamp(32px, 5vw, 50px); font-weight: 700; margin-top: 6px; }
+.fr h2 { font-size: clamp(26px, 3.6vw, 36px); font-weight: 700; }
+.fr .fr-sub { font-size: clamp(20px, 2.4vw, 24px); font-weight: 600; }
+.fr .fr-h3 { font-size: 20px; font-weight: 600; line-height: 1.2; }
+.fr .fr-big { font-size: clamp(28px, 3.6vw, 38px); font-weight: 700; margin-bottom: 4px; }
+.fr .fr-ask { display: block; font-size: clamp(19px, 2.4vw, 24px); font-weight: 600; margin-bottom: 4px; }
+.fr p { max-width: 68ch; }
+.fr-mute { color: #4d6074; }
+.fr-lead { font: 500 clamp(18px, 2.2vw, 22px)/1.4 "Outfit Variable", system-ui, sans-serif; }
+.fr-band { padding: clamp(32px, 4.5vw, 56px) max(4vw, 16px); scroll-margin-top: 48px; }
+.fr-band > div { max-width: 1120px; margin: auto; display: grid; gap: 26px; }
+.fr-band > div > * { min-width: 0; }
+.fr-blue { background: #0a3f78; color: #fff; }
+.fr-pale { background: #eef4fb; }
+.fr-sun { background: #ffe11a; }
+.fr-link { color: #0a3f78; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.fr summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; color: #0a3f78; }
+.fr summary::before { content: "\25B8"; margin-right: 8px; } .fr details[open] > summary::before { content: "\25BE"; }
+.fr :is(button, summary, a, [tabindex]):focus-visible { outline: 3px solid #1f6feb; outline-offset: 2px; border-radius: 4px; }
+.fr .fr-blue :is(button, summary):focus-visible { outline-color: #ffe11a; }
+/* Header: what came in, what went out */
+.fr-flow { display: grid; gap: 18px; }
+.fr-ends { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px; } .fr-ends > :last-child { text-align: right; }
+.fr-ends b { display: block; font: 700 clamp(21px, 3.4vw, 32px)/1.1 "Outfit Variable", sans-serif; }
+.fr-strip { display: flex; gap: 3px; height: clamp(38px, 5vw, 52px); } .fr-strip i { border-radius: 5px; }
+.fr-chip { min-height: 44px; padding: 0 18px; border-radius: 6px; font-weight: 600; cursor: pointer; box-shadow: inset 0 0 0 1.5px #9cc3ee; } .fr-chip[aria-pressed="true"] { background: #ffe11a; color: #10243a; box-shadow: none; }
+.fr-table { width: 100%; font-variant-numeric: tabular-nums; font-size: 15px; } .fr-table :is(td, th) { padding: 7px 10px 7px 0; text-align: right; white-space: nowrap; border-bottom: 1px solid #ffffff33; } .fr-table :is(td, th):first-child { text-align: left; } .fr-table :is(td, th):last-child { padding-left: 14px; }
+.fr-nav { position: sticky; top: 0; z-index: 20; background: #072d57; color: #fff; overflow-x: auto; scrollbar-width: none; } .fr-nav::-webkit-scrollbar { display: none; }
+.fr-nav > div { max-width: calc(1120px + 8vw); margin: auto; display: flex; padding: 0 max(calc(4vw - 12px), 4px); } .fr-nav button { min-height: 46px; padding: 0 12px; white-space: nowrap; font-weight: 500; cursor: pointer; } .fr-nav button:hover { text-decoration: underline; text-underline-offset: 5px; }
+/* Insights */
+.fr-insight { border-top: 3px solid var(--tone); padding-top: 14px; display: grid; gap: 6px; align-content: start; }
+.fr-act { --tone: #e0672a; --tint: #e0672a; --on: #10243a; } .fr-watch { --tone: #d9a900; --tint: #ffe11a; --on: #10243a; } .fr-good { --tone: #1f6feb; --tint: #0a3f78; --on: #fff; } .fr-note { --tone: #9fb2c6; --tint: #d3dfec; --on: #10243a; }
+.fr-tag { justify-self: start; padding: 3px 10px; border-radius: 4px; font-size: 14px; font-weight: 600; background: var(--tint, #ffe11a); color: var(--on, #10243a); margin-bottom: 4px; }
+.fr-dot { width: 13px; height: 13px; border-radius: 50%; background: var(--tint); box-shadow: inset 0 0 0 1.5px #00000026; }
+.fr-steps { list-style: none; counter-reset: step; } .fr-steps li { counter-increment: step; display: grid; grid-template-columns: 44px minmax(0, 1fr); } .fr-steps li::before { content: counter(step); font: 700 32px/1 "Outfit Variable", sans-serif; color: #ffe11a; }
+/* Envelopes */
+.fr-fund { position: relative; background: #fff; border: 2px solid #0a3f78; border-radius: 6px; padding: 74px 18px 16px; display: grid; gap: 8px; align-content: start; overflow: hidden; } .fr-fund > svg { position: absolute; inset: 0 0 auto; width: 100%; height: 62px; } .fr-fund .fr-big { font-size: 28px; }
+.fr-sum { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; } .fr-sum dd { white-space: nowrap; font-weight: 500; }
+.fr-sum-total { border-top: 2px solid #0a3f78; font: 700 20px/1.3 "Outfit Variable", sans-serif; margin-top: 4px; padding-top: 8px; } .fr-sum-total dd { font-weight: 700; }
+/* Coins */
+.fr-coins { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 34px; } .fr-main { grid-row: span 3; }
+.fr-set { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; } .fr-set i { width: 23px; height: 23px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 3px #b9d0ea; }
+.fr-main .fr-set { gap: 7px; } .fr-main .fr-set i { width: 33px; height: 33px; background: #ffe11a; box-shadow: inset 0 0 0 4px #e0b800; }
+.fr-coins b { display: block; font: 600 19px/1.2 "Outfit Variable", sans-serif; } .fr-main b { font-size: 26px; }
+@media (max-width: 760px) { .fr-coins { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fr-main { grid-column: 1 / -1; grid-row: auto; } .fr-main .fr-set i { width: 25px; height: 25px; } .fr-set i { width: 18px; height: 18px; } }
+/* Bars */
+.fr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; padding: 10px 0; border-top: 1px solid #d5dee8; } .fr-row > div { grid-column: 1 / -1; height: 12px; } .fr-row > div i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: #1f6feb; } .fr-hot > div i { background: #ffe11a; box-shadow: inset 0 0 0 1.5px #b89600; }
+.fr-tip { position: absolute; z-index: 5; pointer-events: none; background: #10243a; color: #fff; border-radius: 6px; padding: 8px 11px; font-size: 14px; line-height: 1.45; white-space: nowrap; font-variant-numeric: tabular-nums; }
