@@ -6,7 +6,7 @@ import { sankey, sankeyJustify, sankeyLinkHorizontal } from "d3-sankey";
 import { peso, plain } from "./money";
 
 const props = defineProps({ links: { type: Array, required: true }, total: { type: Number, required: true } });
-const COLOUR = { General: "#1f6feb", Mission: "#e0672a", Benevolence: "#0e8f7e", "White Gift": "#d9a900" };
+const COLOUR = { All: "#1f6feb", General: "#1f6feb", Mission: "#e0672a", Benevolence: "#0e8f7e", "White Gift": "#d9a900" };
 const KEEP = 7; // smaller uses are added up, or their names would not fit
 const box = ref(null), on = ref(null);
 const { width } = useElementSize(box);
@@ -31,7 +31,7 @@ const graph = computed(() => {
 const path = sankeyLinkHorizontal();
 const lit = (l) => !on.value || l.source.id === on.value || l.target.id === on.value;
 const fill = (n) => (n.side === "fund" ? COLOUR[n.name] : n.id === "out:Left" ? "#ffe11a" : "#0a3f78");
-const text = (n) => `${n.side === "fund" ? n.name + " Fund" : plain(n.name)}`;
+const text = (n) => `${n.side === "fund" ? (n.name === "All" ? "All the money" : n.name + " Fund") : plain(n.name)}`;
 const picked = computed(() => graph.value.nodes.find((n) => n.id === on.value));
 </script>
 
@@ -40,7 +40,7 @@ const picked = computed(() => graph.value.nodes.find((n) => n.id === on.value));
     <p class="fr-mute sm:hidden">Swipe the chart sideways to follow the money.</p>
     <div ref="box" class="overflow-x-auto" tabindex="0" role="region" aria-label="Where the money came from and where it went">
       <svg :width="W" :height="H" class="block" @pointerleave="on = null">
-        <text v-for="(t, i) in ['Came from', 'Fund', 'Went to']" :key="t" :x="[2, W / 2, W - 2][i]" y="13" :text-anchor="['start', 'middle', 'end'][i]" font-size="14" fill="#4d6074">{{ t }}</text>
+        <text v-for="(t, i) in ['Came from', links.some((l) => l[1] === 'fund:All') ? 'Total' : 'Fund', 'Went to']" :key="t" :x="[2, W / 2, W - 2][i]" y="13" :text-anchor="['start', 'middle', 'end'][i]" font-size="14" fill="#4d6074">{{ t }}</text>
         <path v-for="l in graph.links" :key="l.source.id + l.target.id" :d="path(l)" fill="none" :stroke="COLOUR[l.fund]" :stroke-width="Math.max(1, l.width)" :stroke-opacity="lit(l) ? (on ? 0.55 : 0.32) : 0.08" class="transition-[stroke-opacity] duration-200">
           <title>{{ text(l.source) }} to {{ text(l.target) }}: {{ peso(l.value) }}</title>
         </path>

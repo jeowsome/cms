@@ -9,6 +9,7 @@ import { useElementSize } from "@vueuse/core";
 import { peso } from "./money";
 
 const props = defineProps({ rows: { type: Array, required: true }, year: { type: Number, default: null } });
+const emit = defineEmits(["pick"]);
 const box = ref(null), host = ref(null), lit = ref(false), picked = ref(null);
 const { width } = useElementSize(box);
 const narrow = matchMedia("(max-width: 640px)").matches, H = narrow ? 210 : 300;
@@ -41,7 +42,7 @@ function point(e) {
 
 <template>
   <figure class="m-0">
-    <div ref="box" class="relative cursor-pointer" :style="{ height: H + 'px' }" @pointermove="point" @pointerdown="point" @pointerleave="picked = null">
+    <div ref="box" class="relative cursor-pointer" :style="{ height: H + 'px' }" @pointermove="point" @pointerdown="point" @pointerleave="picked = null" @click="emit('pick', shown)">
       <svg v-if="width" :width="width" :height="H" class="absolute inset-0 transition-opacity duration-700" :class="lit ? 'opacity-0' : ''" aria-hidden="true">
         <g v-for="r in rows" :key="r.year" :opacity="r.year === shown ? 1 : 0.6">
           <rect v-for="(k, i) in ['collected', 'spent']" :key="k" :x="x(r.year) + (i * x.bandwidth()) / 2 + i" :y="y(r[k])" :width="x.bandwidth() / 2 - 2" :height="H - 30 - y(r[k])" rx="3" :fill="i ? '#7fb2ea' : '#ffd21a'" />
@@ -54,7 +55,7 @@ function point(e) {
       <b class="fr-head text-2xl">{{ row?.year }}</b>
       <span class="inline-flex items-center gap-2"><i class="h-3 w-3 rounded-full bg-[#ffd21a]" />Collected <b class="tabular-nums">{{ peso(row?.collected) }}</b></span>
       <span class="inline-flex items-center gap-2"><i class="h-3 w-3 rounded-full bg-[#7fb2ea]" />Spent <b class="tabular-nums">{{ peso(row?.spent) }}</b></span>
-      <span class="text-white/75">{{ row?.source ? "As printed" : "From this system" }}, White Gift included. One coin is ₱50,000.</span>
+      <span class="text-white/75">{{ row?.source ? "As printed" : "From this system" }}, White Gift included. One coin is ₱50,000. Choose a stack to open its year.</span>
     </figcaption>
   </figure>
 </template>

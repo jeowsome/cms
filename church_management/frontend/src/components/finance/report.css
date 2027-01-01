@@ -23,7 +23,7 @@
 .fr .fr-blue :is(button, summary):focus-visible { outline-color: #ffe11a; }
 /* Header: what came in, what went out */
 .fr-flow { display: grid; gap: 18px; }
-.fr-ends { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px; } .fr-ends > :last-child { text-align: right; }
+.fr-ends { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px; } .fr-ends > :last-child:not(:first-child) { text-align: right; }
 .fr-ends b { display: block; font: 700 clamp(21px, 3.4vw, 32px)/1.1 "Outfit Variable", sans-serif; }
 .fr-strip { display: flex; gap: 3px; height: clamp(38px, 5vw, 52px); } .fr-strip i { border-radius: 5px; }
 .fr-chip { min-height: 44px; padding: 0 18px; border-radius: 6px; font-weight: 600; cursor: pointer; box-shadow: inset 0 0 0 1.5px #9cc3ee; } .fr-chip[aria-pressed="true"] { background: #ffe11a; color: #10243a; box-shadow: none; }

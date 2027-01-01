@@ -22,6 +22,7 @@ from church_management.church_management import creditors as cred
 from church_management.church_management import disbursement_audit as audit
 from church_management.church_management import finance as fin
 from church_management.church_management import finance_insights
+from church_management.church_management import finance_past_years
 from church_management.church_management import finance_report
 from church_management.church_management import fund_summary
 from church_management.church_management import held_money
@@ -691,3 +692,40 @@ class TestFinanceUpgrades(FrappeTestCase):
 		doc.lines[0].amount = 650
 		doc.save()
 		self.assertIn("950", str(frappe.local.message_log))  # said, not refused
+
+	# ------------------------------------------------------------- past years
+
+	def printed(self, year, collected, white_gift, spent, on_hand=0, final=1, coll=(), exp=()):
+		return frappe.get_doc({"doctype": "Printed Finance Report", "year": year, "collected": collected, "white_gift": white_gift, "spent": spent, "source": "Test",
+							   "money_on_hand": on_hand, "breakdown_final": final,
+							   "lines": [{"section": s, "item": i, "amount": a} for s, rows in (("Collection", coll), ("Expense", exp)) for i, a in rows]}).insert()
+
+	def test_past_year_is_told_from_its_printed_report(self):
+		self.printed(1997, 800, 100, 700, on_hand=500)
+		self.printed(1998, 1000, 200, 900, on_hand=600, coll=[("Tithes", 700), ("White Gift", 200), ("Mission", 100)],
+					 exp=[("Rent", 560), ("White Gift", 150), ("Mission Support", 190)])
+		out = finance_past_years.compute("1998")
+		t = out["totals"]
+		self.assertEqual((t["began"], t["received"], t["spent"], t["left"]), (500, 1000, 900, 600))
+		into = sum(v for _a, b, v in out["flow"] if b == "fund:All")
+		self.assertEqual((into, sum(v for a, _b, v in out["flow"] if a == "fund:All")), (1500, 1500))
+		by = {i["key"]: i for i in out["insights"]}
+		self.assertEqual((by["fixed"]["value"], by["mission"]["value"], by["giving"]["value"]), ("₱80 of ₱100", "₱90", "+25%"))
+		self.assertIn("It follows from the 1997 report", by["follows"]["text"])
+		self.assertNotIn("act", {i["tone"] for i in out["insights"]})  # nothing left to decide
+
+	def test_past_year_says_only_what_it_knows(self):
+		self.printed(1997, 800, 100, 850)
+		out = finance_past_years.compute(1997)
+		self.assertEqual((out["totals"]["began"], out["totals"]["left"], out["flow"], out["spent_by"], out["heat"]), (None, None, [], {}, []))
+		self.assertEqual([i["key"] for i in out["insights"]], ["net"])
+		self.assertIn("only the yearly totals", out["note"])
+		self.assertIsNone(finance_past_years.compute(1996))  # no report
+		self.assertIsNone(finance_past_years.compute(2026))  # kept in the books
+		# Not printed: what was left is worked out from the year before
+		self.printed(1995, 800, 100, 700, on_hand=500)
+		self.printed(1996, 1000, 200, 1100, final=0, coll=[("Tithes", 800), ("White Gift", 200)], exp=[("Miscellaneous", 1100)])
+		out = finance_past_years.compute(1996)
+		self.assertEqual(out["totals"]["left"], 400)
+		self.assertIn("worked out from the year before", out["note"])
+		self.assertIn("unfinished", {i["key"] for i in out["insights"]})
