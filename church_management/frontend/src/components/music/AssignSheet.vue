@@ -7,7 +7,7 @@ import { fmtDate, fmtTime, KIND_LABELS } from "@/utils/musicFormat";
 import MusicSheet from "@/components/music/MusicSheet.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
 
-const props = defineProps({ item: { type: Object, required: true } }); // {date, service, time, role, slot_no, label, member}
+const props = defineProps({ item: { type: Object, required: true } }); // {date, service, time, role, slot_no, label, member, guest, led_by}
 const emit = defineEmits(["close", "done"]);
 const API = "church_management.api.music_schedule.";
 // Extra duties go to someone already in this service's lineup.
@@ -42,11 +42,13 @@ const shown = computed(() => {
 const hidden = computed(() => list.value.filter((c) => !c.eligible && c.member !== props.item.member).length);
 const best = computed(() => list.value.find((c) => c.eligible)?.member);
 
-async function pick(member) {
-  busy.value = member || "clear";
+// Someone without an account, on a Sunday another department leads.
+const guest = ref(props.item.guest || "");
+async function pick(member, guestName = "") {
+  busy.value = member || guestName || "clear";
   try {
-    await call(API + "assign_slot", { sunday_date: props.item.date, service_time: props.item.service, music_role: props.item.role, slot_no: props.item.slot_no || 1, member: member || "" });
-    toast(member ? { title: `${list.value.find((c) => c.member === member)?.full_name} on ${props.item.role}` } : { title: "Slot cleared", tone: "info" });
+    await call(API + "assign_slot", { sunday_date: props.item.date, service_time: props.item.service, music_role: props.item.role, slot_no: props.item.slot_no || 1, member: member || "", guest_name: guestName });
+    toast(guestName ? { title: `${guestName} on ${props.item.role}` } : member ? { title: `${list.value.find((c) => c.member === member)?.full_name} on ${props.item.role}` } : { title: "Slot cleared", tone: "info" });
     emit("done");
     emit("close");
   } catch (e) {
@@ -64,6 +66,13 @@ async function pick(member) {
 :subtitle="EXTRA[item.role] || 'Ranked: rested first, then shortest streak, fewest slots this month, preferred role and reliability.'"
     @close="emit('close')"
   >
+    <form v-if="item.led_by" class="mb-4 rounded-2xl bg-sky-50 p-3 ring-1 ring-sky-200" @submit.prevent="guest.trim() && pick('', guest.trim())">
+      <label class="mb-1 block text-xs font-semibold text-sky-900" for="guest-name">Someone from {{ item.led_by }} (no account needed)</label>
+      <div class="flex gap-2">
+        <input id="guest-name" v-model="guest" class="cm-field min-w-0 flex-1" maxlength="100" placeholder="Type their name" />
+        <button class="shrink-0 rounded-xl bg-sky-700 px-4 text-sm font-bold text-white hover:bg-sky-800 disabled:opacity-50" :disabled="!guest.trim() || !!busy">Save</button>
+      </div>
+    </form>
     <input v-model="q" class="cm-field" placeholder="Search the team…" />
 
     <div v-if="loading" class="py-10 text-center text-sm text-stone-500">Ranking the team…</div>
@@ -119,7 +128,7 @@ async function pick(member) {
 
     <template #footer>
       <button
-        v-if="item.member"
+        v-if="item.member || item.guest"
         class="mr-auto rounded-xl px-3 py-2.5 text-sm font-semibold text-rose-700 hover:bg-rose-50"
         :disabled="!!busy"
         @click="pick('')"

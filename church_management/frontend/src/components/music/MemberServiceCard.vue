@@ -27,7 +27,7 @@ const CAL = {
 };
 const showSongs = ref(true); // songs that are set are one tap away
 
-const filled = computed(() => props.svc.lineup.filter((l) => l.member).length);
+const filled = computed(() => props.svc.lineup.filter((l) => l.member || l.guest).length);
 const songCount = computed(() => (props.svc.setlist?.items?.length || 0) + (props.svc.songs_text ? props.svc.songs_text.split("\n").filter((s) => s.trim()).length : 0));
 
 // Narrow columns: "Back Up Singer 1" → "Back-up 1", "Acoustic Guitar" → "Guitar".
@@ -52,7 +52,7 @@ const people = computed(() => {
       byMember[l.member].entries.push(l);
       continue;
     }
-    const row = { key: l.member || `open-${l.role}-${l.slot_no || 1}`, member: l.member, member_name: l.member_name, image: l.image, is_me: l.is_me, entries: [l] };
+    const row = { key: l.member || `open-${l.role}-${l.slot_no || 1}`, member: l.member, member_name: l.member_name, guest: l.guest, image: l.image, is_me: l.is_me, entries: [l] };
     if (l.member) byMember[l.member] = row;
     rows.push(row);
   }
@@ -286,7 +286,8 @@ function noteOf(l) {
     <div class="border-t border-stone-100 bg-stone-50/60 px-4 py-3">
       <div class="mb-2.5 flex items-center justify-between">
         <span class="text-[11px] font-bold uppercase tracking-[0.12em] text-stone-500">Lineup</span>
-        <span class="text-[11px] font-semibold" :class="filled === svc.lineup.length ? 'text-emerald-700' : 'text-stone-500'">{{ filled }}/{{ svc.lineup.length }} filled</span>
+        <span v-if="svc.led_by" class="rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-800 ring-1 ring-inset ring-sky-200">Led by {{ svc.led_by }}</span>
+        <span v-else class="text-[11px] font-semibold" :class="filled === svc.lineup.length ? 'text-emerald-700' : 'text-stone-500'">{{ filled }}/{{ svc.lineup.length }} filled</span>
       </div>
       <button
         v-if="svc.is_past && svc.can_plan"
@@ -301,13 +302,14 @@ function noteOf(l) {
           :class="l.is_me ? 'bg-rose-50 ring-1 ring-rose-200' : ''"
         >
           <MusicAvatar v-if="l.member" :id="l.member" :name="l.member_name" :src="l.image || ''" :size="26" />
+          <MusicAvatar v-else-if="l.guest" :id="l.guest" :name="l.guest" :size="26" />
           <span v-else class="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full border border-dashed border-stone-300 text-xs text-stone-400">+</span>
           <span class="min-w-0 flex-1 leading-tight">
             <span class="block text-[10px] font-bold uppercase tracking-wide text-stone-500" :title="l.title">{{ l.labels.join(" · ") }}</span>
-            <span class="block truncate text-[13px] font-semibold" :class="l.member ? 'text-stone-900' : 'text-stone-500'">
+            <span class="block truncate text-[13px] font-semibold" :class="l.member || l.guest ? 'text-stone-900' : 'text-stone-500'">
               <template v-if="l.is_me">You</template>
               <template v-else-if="l.member"><span class="sm:hidden">{{ firstNameOf(l.member_name) }}</span><span class="hidden sm:inline">{{ l.member_name }}</span></template>
-              <template v-else>Open</template>
+              <template v-else>{{ l.guest || "Open" }}</template>
             </span>
             <span v-if="noteOf(l)" class="block truncate text-[10px] font-medium" :class="noteOf(l).cls">{{ noteOf(l).text }}</span>
           </span>

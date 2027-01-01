@@ -87,7 +87,7 @@ const canEdit = (svc) => svc.can_edit !== false;
 const canChange = (sl, svc) => !isPast.value && canEdit(svc) && (sl.role !== "Worship Lead" || session.isLeader) && sl.member !== session.churchMember;
 function open(svc, sl) {
   if (!canChange(sl, svc)) return;
-  assigning.value = { date: svc.date, service: svc.service, time: svc.time, role: sl.role, slot_no: sl.slot_no, label: sl.label, member: sl.member };
+  assigning.value = { date: svc.date, service: svc.service, time: svc.time, role: sl.role, slot_no: sl.slot_no, label: sl.label, member: sl.member, guest: sl.guest, led_by: svc.led_by };
 }
 const ATTEND = [
   { id: "present", label: "On time", on: "bg-emerald-600 text-white", off: "text-emerald-700 hover:bg-emerald-50" },
@@ -216,7 +216,7 @@ function close() {
                 <div
                   class="flex items-center gap-2.5 rounded-2xl p-2 pr-3 ring-1 transition"
                   :class="[
-                    sl.member ? 'bg-stone-50/80 ring-stone-100' : 'bg-rose-50/40 ring-transparent border-2 border-dashed border-rose-200',
+                    sl.member || sl.guest || svc.led_by ? 'bg-stone-50/80 ring-stone-100' : 'bg-rose-50/40 ring-transparent border-2 border-dashed border-rose-200',
                     canChange(sl, svc) ? 'cursor-pointer hover:bg-white hover:shadow-sm hover:ring-rose-200' : '',
                   ]"
                   :role="canChange(sl, svc) ? 'button' : undefined"
@@ -228,8 +228,8 @@ function close() {
                   <span v-else class="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border-2 border-dashed border-rose-300 text-rose-400">+</span>
                   <span class="min-w-0 flex-1">
                     <span class="block text-[10px] font-bold uppercase tracking-wide text-stone-500">{{ sl.label }}</span>
-                    <span class="flex items-center gap-1.5 truncate text-sm font-semibold" :class="sl.member ? 'text-stone-900' : 'text-rose-700'">
-                      {{ sl.member === session.churchMember ? "You" : sl.member ? sl.member_name : "Open" }}
+                    <span class="flex items-center gap-1.5 truncate text-sm font-semibold" :class="sl.member || sl.guest ? 'text-stone-900' : svc.led_by ? 'text-stone-500' : 'text-rose-700'">
+                      {{ sl.member === session.churchMember ? "You" : sl.member ? sl.member_name : sl.guest || svc.led_by || "Open" }}
                       <span v-if="sl.member && day.members[sl.member]?.away && !isPast" class="text-[10px] font-bold text-rose-700">· away</span>
                       <span v-else-if="sl.member && day.members[sl.member]?.needs_rest && !isPast" class="h-1.5 w-1.5 rounded-full bg-amber-500" title="Needs rest" />
                     </span>
@@ -248,7 +248,7 @@ function close() {
                   </template>
                   <template v-else>
                     <SlotStatus v-if="sl.member" :status="sl.status" size="xs" />
-                    <span v-if="canChange(sl, svc)" class="text-xs font-bold text-rose-700">{{ sl.member ? "Change" : "Assign" }}</span>
+                    <span v-if="canChange(sl, svc)" class="text-xs font-bold text-rose-700">{{ sl.member || sl.guest ? "Change" : svc.led_by ? "Add name" : "Assign" }}</span>
                   </template>
                 </div>
               </li>

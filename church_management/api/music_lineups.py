@@ -70,8 +70,10 @@ def get_lineups():
 		s["on_it"] = member in ctx.served.get(occ, {})
 		slots = []
 		for x in s["slots"]:
-			slot = {k: x[k] for k in ("role", "slot_no", "label", "member", "member_name", "image", "status")}
-			if not x["member"]:
+			if s["led_by"] and not (x["member"] or x["guest"]):
+				continue  # the department knows its own team
+			slot = {k: x[k] for k in ("role", "slot_no", "label", "member", "member_name", "guest", "image", "status")}
+			if not (x["member"] or x["guest"]):
 				slot["why_not"] = why_not(ctx, member, occ, x["role"]) if member else "Your login isn't linked to a member yet."
 				slot["can_take"] = not slot["why_not"]
 				open_for_me += slot["can_take"]
@@ -94,6 +96,8 @@ def volunteer(sunday_date, service_time, music_role, slot_no=1):
 	d, n = getdate(sunday_date), cint(slot_no) or 1
 	if d < getdate():
 		frappe.throw("This service has already happened.")
+	if department := ms.led_by(d):
+		frappe.throw(f"{department} leads this Sunday. Ask a music team leader if you'd like to help.")
 	name = frappe.db.get_value("Ministry Schedule", {"month": ms.MONTHS[d.month - 1], "year": d.year, "status": "Published"})
 	if not name:
 		frappe.throw("This lineup isn't published yet.")

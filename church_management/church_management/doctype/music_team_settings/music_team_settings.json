@@ -12,6 +12,7 @@
   "max_consecutive_before_rest",
   "auto_fill_on_decline",
   "last_drafted",
+  "department_sundays",
   "section_services",
   "morning_roles",
   "evening_roles",
@@ -71,6 +72,13 @@
    "read_only": 1
   },
   {
+   "fieldname": "department_sundays",
+   "fieldtype": "Small Text",
+   "label": "Department Sundays",
+   "read_only": 1,
+   "description": "JSON. Sundays of the month another department leads, set on the Rotation page."
+  },
+  {
    "fieldname": "section_services",
    "fieldtype": "Section Break",
    "label": "Service templates"
@@ -114,7 +122,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-17 21:00:00.000000",
+ "modified": "2027-01-01 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "Church Management",
  "name": "Music Team Settings",

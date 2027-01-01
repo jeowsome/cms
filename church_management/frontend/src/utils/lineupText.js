@@ -12,7 +12,8 @@ export function lineupText(svc, lineup = svc.lineup) {
   ];
   return [
     `${fmtDate(svc.date, { month: "long", day: "numeric", year: "numeric" })} - ${svc.service} worship service`,
+    ...(svc.led_by ? [`Led by ${svc.led_by}`] : []),
     ...songs.map((title, i) => `Song ${i + 1}: ${title}`),
-    ...lineup.map((l) => `${roleText(l.label || l.role)}: ${l.member ? l.member_name : "(open)"}`),
+    ...lineup.map((l) => `${roleText(l.label || l.role)}: ${l.member ? l.member_name : l.guest || "(open)"}`),
   ].join("\n");
 }

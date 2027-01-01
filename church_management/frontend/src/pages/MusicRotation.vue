@@ -37,7 +37,8 @@ async function loadLineup() {
   if (!m) return;
   try {
     const b = await call(API + "get_board", { month: m.month, year: m.year });
-    lineup.value = b.services.map((v) => ({
+    // A Sunday another department leads isn't ours to fill.
+    lineup.value = b.services.filter((v) => !v.led_by).map((v) => ({
       evening: v.service === "Evening",
       slots: v.slots.filter((x) => x.required || x.member).map((x) => x.status !== "open"),
     }));
@@ -61,6 +62,13 @@ function setCount(svc, role, delta) {
   c[role] = Math.max(1, Math.min(4, (c[role] || 1) + delta));
   touch();
 }
+// Sundays another department leads, such as every 2nd Sunday.
+const WEEKS = ["1st", "2nd", "3rd", "4th", "5th"];
+const departmentOf = (w) => s.value.department_sundays?.find((r) => r.week === w)?.department || "";
+function setDepartment(w, name) {
+  s.value.department_sundays = [...(s.value.department_sundays || []).filter((r) => r.week !== w), ...(name.trim() ? [{ week: w, department: name }] : [])];
+  touch();
+}
 // Every service needs these, so they can't be switched off. They go to people
 // already in the lineup, so they add nobody.
 const EXTRA = ["Devotion", "Laptop"];
@@ -82,6 +90,7 @@ async function save() {
         practice_weekday: v.practice_weekday,
         practice_time: v.practice_time,
         practice_location: v.practice_location,
+        ...(v.department_sundays ? { department_sundays: JSON.stringify(v.department_sundays) } : {}),
       }),
     });
     dirty.value = false;
@@ -270,6 +279,17 @@ const practiceTimeInput = computed({
                   <span class="block text-sm font-semibold text-stone-900">{{ p }}</span>
                   <span class="block text-xs text-stone-500">{{ p === "Separate lineups" ? "Morning and evening get different people where possible" : "Evening copies the morning team" }}</span>
                 </span>
+              </label>
+            </div>
+          </div>
+
+          <div v-if="s.department_sundays" class="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-stone-200/80">
+            <h2 class="font-display text-lg font-bold text-stone-900">Sundays led by a department</h2>
+            <p class="mt-1 text-sm text-stone-500">Auto-assign skips these every month, and their slots aren't counted as open. Leave blank for the music team.</p>
+            <div class="mt-3 space-y-2">
+              <label v-for="(w, i) in WEEKS" :key="w" class="flex items-center gap-3">
+                <span class="w-24 shrink-0 text-sm font-semibold text-stone-700">{{ w }} Sunday</span>
+                <input :value="departmentOf(i + 1)" class="cm-field min-w-0 flex-1" maxlength="60" placeholder="Music Team" @input="setDepartment(i + 1, $event.target.value)" />
               </label>
             </div>
           </div>

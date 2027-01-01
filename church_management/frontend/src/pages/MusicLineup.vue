@@ -15,6 +15,7 @@ import MusicHeader from "@/components/MusicHeader.vue";
 import Skeleton from "@/components/music/Skeleton.vue";
 import SlotStatus from "@/components/music/SlotStatus.vue";
 import InfoTip from "@/components/music/InfoTip.vue";
+import MusicSheet from "@/components/music/MusicSheet.vue";
 import AssignSheet from "@/components/music/AssignSheet.vue";
 import SundaySheet from "@/components/music/SundaySheet.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
@@ -104,6 +105,7 @@ function slotsOf(svc) {
   return statusFilter.value ? svc.slots.filter((x) => isCounted(svc, x) && x.status === statusFilter.value) : svc.slots;
 }
 const shownDays = computed(() => (statusFilter.value ? days.value.filter((d) => d.services.some((s) => slotsOf(s).length)) : days.value));
+const isGap = (svc, x) => !x.member && !x.guest && !svc.led_by;
 const openCount = (day) => day.services.reduce((n, s) => n + s.slots.filter((x) => isCounted(s, x) && x.status === "open").length, 0);
 
 // Jump chips: scroll to a Sunday, and mark the one in view.
@@ -146,6 +148,22 @@ const status = computed(() => board.value?.schedule?.status || "Not started");
 
 function onLeave(member, date) {
   return (memberInfo.value[member]?.unavailable || []).find((u) => u.from_date <= date && date <= u.to_date);
+}
+
+// Who leads a Sunday: the music team or a department, for that Sunday only.
+const leadSheet = ref(null); // { date, name }
+async function saveLead(department) {
+  busy.lead = true;
+  try {
+    const r = await call(API + "set_led_by", { sunday_date: leadSheet.value.date, department });
+    toast({ title: r.led_by ? `Led by ${r.led_by}` : "Led by the music team", body: fmtDate(leadSheet.value.date) });
+    leadSheet.value = null;
+    await load();
+  } catch (e) {
+    toastError(e);
+  } finally {
+    busy.lead = false;
+  }
 }
 
 async function autoFill(svc) {
@@ -219,7 +237,7 @@ async function logAttendance(svc, slot, outcome) {
 
 function openAssign(svc, slot) {
   if (!session.isLeader || svc.is_past) return;
-  assigning.value = { date: svc.date, service: svc.service, time: svc.time, role: slot.role, slot_no: slot.slot_no, label: slot.label, member: slot.member };
+  assigning.value = { date: svc.date, service: svc.service, time: svc.time, role: slot.role, slot_no: slot.slot_no, label: slot.label, member: slot.member, guest: slot.guest, led_by: svc.led_by };
 }
 
 const ATTEND = [
@@ -401,8 +419,15 @@ function attendanceSummary(day) {
               <p v-if="!day.info.is_past" class="truncate text-[13px] text-stone-500">
                 {{ [day.info.theme, day.info.sermon_title].filter(Boolean).join(" · ") || "No theme yet" }}
               </p>
+              <p v-if="day.info.led_by" class="mt-1 inline-flex rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-bold text-sky-800 ring-1 ring-inset ring-sky-200">Led by {{ day.info.led_by }}</p>
             </div>
           </div>
+          <button
+            v-if="!day.info.is_past && session.isLeader && day.info.led_by !== undefined"
+            class="min-h-[36px] self-start rounded-xl bg-white px-3 text-xs font-bold text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50 md:ml-auto md:self-center"
+            :aria-label="`Change who leads ${fmtDate(day.date)}`"
+            @click="leadSheet = { date: day.date, name: day.info.led_by }"
+          >Who leads?</button>
           <button
             v-if="day.info.is_past"
             class="rounded-xl bg-stone-100 px-3.5 py-2 text-xs font-bold text-stone-700 hover:bg-stone-200 md:ml-auto"
@@ -461,8 +486,8 @@ function attendanceSummary(day) {
                 <div
                   class="flex min-h-[48px] items-center gap-2.5 px-2 py-1 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-stone-400 md:min-h-[44px]"
                   :class="[
-                    !sl.member || onLeave(sl.member, svc.date) ? 'bg-rose-50/70' : '',
-                    !svc.is_past && session.isLeader ? (!sl.member || onLeave(sl.member, svc.date) ? 'cursor-pointer hover:bg-rose-100/70' : 'cursor-pointer hover:bg-stone-50') : '',
+                    isGap(svc, sl) || onLeave(sl.member, svc.date) ? 'bg-rose-50/70' : '',
+                    !svc.is_past && session.isLeader ? (isGap(svc, sl) || onLeave(sl.member, svc.date) ? 'cursor-pointer hover:bg-rose-100/70' : 'cursor-pointer hover:bg-stone-50') : '',
                   ]"
                   :role="!svc.is_past && session.isLeader ? 'button' : undefined"
                   :tabindex="!svc.is_past && session.isLeader ? 0 : undefined"
@@ -470,7 +495,8 @@ function attendanceSummary(day) {
                   @keydown.enter="openAssign(svc, sl)"
                 >
                   <MusicAvatar v-if="sl.member" :id="sl.member" :name="sl.member_name" :src="sl.image || ''" :size="28" />
-                  <span v-else class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-rose-300 text-sm leading-none text-rose-500" aria-hidden="true">+</span>
+                  <MusicAvatar v-else-if="sl.guest" :id="sl.guest" :name="sl.guest" :size="28" />
+                  <span v-else class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-dashed text-sm leading-none" :class="svc.led_by ? 'border-stone-300 text-stone-400' : 'border-rose-300 text-rose-500'" aria-hidden="true">+</span>
                   <span class="min-w-0 flex-1 xl:flex xl:items-center xl:gap-2">
                     <span class="block xl:truncate text-[11px] font-bold uppercase leading-[14px] tracking-wide text-stone-500 xl:w-32 xl:shrink-0" :title="sl.label">{{ sl.label }}</span>
                     <span class="block min-w-0 xl:flex-1">
@@ -482,6 +508,8 @@ function attendanceSummary(day) {
                         <span v-if="onLeave(sl.member, svc.date)" class="block text-xs font-semibold text-rose-700">Marked away — reassign</span>
                         <span v-else-if="sl.auto_filled_from_name" class="block truncate text-xs text-violet-700">Filling in for {{ sl.auto_filled_from_name }}</span>
                       </template>
+                      <span v-else-if="sl.guest" class="block truncate text-sm font-semibold leading-5 text-stone-900">{{ sl.guest }}</span>
+                      <span v-else-if="svc.led_by" class="block truncate text-sm leading-5 text-stone-500">{{ svc.led_by }}</span>
                       <span v-else class="block truncate text-sm font-semibold leading-5 text-rose-700">{{ sl.decline ? `Open — ${sl.decline.member_name} declined` : "Open" }}</span>
                     </span>
                   </span>
@@ -500,7 +528,7 @@ function attendanceSummary(day) {
                     </template>
                     <SlotStatus v-else :status="sl.status" size="xs" />
                   </template>
-                  <span v-else-if="!svc.is_past && session.isLeader" class="shrink-0 text-xs font-bold text-rose-700">Assign</span>
+                  <span v-else-if="!svc.is_past && session.isLeader" class="shrink-0 text-xs font-bold" :class="svc.led_by ? 'text-stone-500' : 'text-rose-700'">{{ sl.guest ? "Change" : svc.led_by ? "Add name" : "Assign" }}</span>
                 </div>
               </li>
             </ul>
@@ -509,6 +537,17 @@ function attendanceSummary(day) {
       </section>
     </div>
 
+    <MusicSheet v-if="leadSheet" eyebrow="Who leads?" size="sm" :title="fmtDate(leadSheet.date)" subtitle="Only for this Sunday. The monthly rule is on the Rotation page." @close="leadSheet = null">
+      <label class="block">
+        <span class="mb-1 block text-xs font-semibold text-stone-600">Department</span>
+        <input v-model="leadSheet.name" class="cm-field" maxlength="60" placeholder="e.g. Men's Department" />
+      </label>
+      <p class="mt-2 text-[13px] text-stone-500">Auto-assign and volunteering skip a department's Sunday. People already on it stay.</p>
+      <template #footer>
+        <button class="mr-auto min-h-[44px] rounded-xl px-3 text-sm font-semibold text-stone-600 hover:bg-stone-100" :disabled="busy.lead" @click="saveLead('Music Team')">Music team leads</button>
+        <button class="min-h-[44px] rounded-xl bg-rose-700 px-5 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-50" :disabled="busy.lead || !leadSheet.name?.trim()" @click="saveLead(leadSheet.name)">Save</button>
+      </template>
+    </MusicSheet>
     <AssignSheet v-if="assigning" :item="assigning" @close="assigning = null" @done="load()" />
     <SundaySheet v-if="planning" :date="planning.date" :tab="planning.tab" :service="planning.service" @close="planning = null; load()" />
   </div>

@@ -497,3 +497,68 @@ class TestMusicPlans(FrappeTestCase):
 		self.assertEqual([r["comes_with"] for r in asked], [["Laptop"]])
 		alert = frappe.get_all("Music Team Alert", filters={"user": AM, "alert_type": "swap"}, pluck="detail")
 		self.assertTrue(any("comes with Laptop" in d for d in alert))
+
+	# ---- Sundays another department leads
+
+	def lead_by(self, department="Men", week=None):
+		"""The monthly rule, for the week of the month DAY falls in."""
+		frappe.set_user("Administrator")
+		week = week or (ms.getdate(DAY).day + 6) // 7
+		ms.save_rotation_settings(frappe.as_json({"department_sundays": [{"week": week, "department": department}]}))
+
+	def test_a_department_leads_its_sunday_every_month(self):
+		self.lead_by(week=2)
+		led = ms.led_map(["2098-02-02", "2098-02-09", "2098-03-09", "2098-03-16"])
+		self.assertEqual({str(d): n for d, n in led.items()}, {"2098-02-09": "Men", "2098-03-09": "Men"})
+		self.assertEqual(ms.led_by("2020-02-09"), "")  # Sundays before the rule stay as they were
+		ms.set_led_by("2098-02-09", "Music Team")
+		ms.set_led_by("2098-02-16", "Youth")
+		self.assertEqual(ms.led_by("2098-02-09"), "")
+		self.assertEqual(ms.led_by("2098-02-16"), "Youth")
+		ms.set_led_by("2098-02-09", "")
+		self.assertEqual(ms.led_by("2098-02-09"), "Men")
+
+	def test_nothing_fills_a_departments_sunday(self):
+		self.lead_by()
+		before = frappe.db.count("Ministry Schedule Assignment", {"sunday_date": DAY})
+		_doc, fills = ms._auto_assign(MONTH, YEAR)
+		self.assertTrue(fills)
+		self.assertNotIn(DAY, {f["date"] for f in fills})
+		self.assertEqual(ms.auto_assign(MONTH, YEAR, DAY, "Evening")["filled"], 0)
+		self.assertEqual(frappe.db.count("Ministry Schedule Assignment", {"sunday_date": DAY}), before)
+		self.assertFalse([x for x in ms.open_duties(ms._ensure_schedule(MONTH, YEAR)) if ms._fmt_date(DAY) in x])
+		for s in ms.get_board(MONTH, YEAR)["services"]:
+			self.assertEqual(s["led_by"], "Men" if s["date"] == DAY else "")
+			self.assertEqual(any(x["required"] for x in s["slots"]), s["date"] != DAY)
+
+	def test_nobody_volunteers_or_is_picked_on_it(self):
+		self.lead_by()
+		frappe.db.set_value("Ministry Schedule", {"month": MONTH, "year": YEAR}, "status", "Published")
+		frappe.set_user(AM)
+		with self.assertRaises(frappe.ValidationError):
+			lineups.volunteer(DAY, "Evening", "Beatbox")
+		frappe.set_user(BOTH)
+		row = frappe.db.get_value("Ministry Schedule Assignment", {
+			"sunday_date": DAY, "service_time": "Evening", "member": self.members[BOTH]})
+		self.assertIsNone(ms.preview_decline(row)["candidate"])
+		self.assertIsNone(ms.decline_slot(row)["filled_by"])
+
+	def test_a_leader_types_in_a_name_without_an_account(self):
+		frappe.set_user("Administrator")
+		with self.assertRaises(frappe.ValidationError):
+			ms.assign_slot(DAY, "Evening", "Beatbox", guest_name="Guest One")  # the music team's Sunday
+		self.lead_by()
+		ms.assign_slot(DAY, "Evening", "Beatbox", guest_name="  Guest   One ")
+		slot = lambda: next(x for s in ms.get_day(DAY)["services"] if s["service"] == "Evening" for x in s["slots"] if x["role"] == "Beatbox")  # noqa: E731
+		self.assertEqual((slot()["guest"], slot()["member"]), ("Guest One", None))
+		frappe.set_user(BOTH)
+		real = ms.getdate
+		with patch.object(ms, "getdate", side_effect=lambda d=None: real(d or DAY)):  # My schedule looks 120 days ahead
+			cards = ms.get_my_dashboard()["services"]
+		mine = next(c for c in cards if c["date"] == DAY and c["service"] == "Evening")
+		self.assertEqual(mine["led_by"], "Men")
+		self.assertIn("Guest One", [x["guest"] for x in mine["lineup"]])
+		self.assertTrue(all(x["member"] or x["guest"] for x in mine["lineup"]))
+		frappe.set_user("Administrator")
+		ms.assign_slot(DAY, "Evening", "Beatbox", None)
+		self.assertIsNone(slot()["guest"])

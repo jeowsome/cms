@@ -118,13 +118,16 @@ async function take() {
               Practice {{ fmtPractice(svc.practice_datetime) }}<template v-if="svc.practice_location"> · {{ svc.practice_location }}</template>
             </p>
             <p v-if="svc.worship_leader_notes" class="whitespace-pre-line rounded-2xl bg-[#faf6f0] p-3 text-[13px] text-stone-700 ring-1 ring-[#efe6d8]">{{ svc.worship_leader_notes }}</p>
+            <p v-if="svc.led_by" class="rounded-2xl bg-sky-50 px-3 py-2 text-[13px] font-semibold text-sky-900 ring-1 ring-sky-200">Led by {{ svc.led_by }}</p>
             <ul class="divide-y divide-stone-100">
               <li v-for="sl in svc.slots" :key="sl.role + sl.slot_no" class="flex min-h-[48px] items-center gap-2.5 py-1.5">
                 <MusicAvatar v-if="sl.member" :id="sl.member" :name="sl.member_name" :src="sl.image || ''" :size="30" />
+                <MusicAvatar v-else-if="sl.guest" :id="sl.guest" :name="sl.guest" :size="30" />
                 <span v-else class="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border-2 border-dashed border-stone-300 text-stone-400" aria-hidden="true">+</span>
                 <span class="min-w-0 flex-1 leading-tight">
                   <span class="block text-[11px] font-bold uppercase tracking-wide text-stone-500">{{ sl.label }}</span>
                   <span v-if="sl.member" class="block truncate text-sm font-semibold text-stone-900">{{ sl.is_me ? "You" : sl.member_name }}</span>
+                  <span v-else-if="sl.guest" class="block truncate text-sm font-semibold text-stone-900">{{ sl.guest }}</span>
                   <span v-else class="block text-[13px] text-stone-500"><b class="font-semibold text-stone-700">Open</b><template v-if="!sl.can_take"> · {{ sl.why_not }}</template></span>
                 </span>
                 <SlotStatus v-if="sl.member" :status="sl.status" size="xs" />
