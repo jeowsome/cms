@@ -3,7 +3,7 @@ Music team upgrades, three.js effects, activity reminders and song sorting (2027
 
 ## Key Decisions
 - Songs, practice and notes belong to one service (morning or evening), never to the date alone
-- My Schedule shows one month at a time with one card open; worship and team leaders can reorder songs on the card
+- Laptop and Devotion are required in every service: they follow the slot on swaps, and publishing asks first if one is open; accepting a swap counts as accepting the slot
 - three.js is for welcoming pages, loaded late with a plain fallback (`SceneBackdrop.vue`, `src/three/`); not on songs, finance or planner pages
 
 ## Next Steps
