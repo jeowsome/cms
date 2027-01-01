@@ -4,7 +4,7 @@ Music team upgrades, three.js effects, activity reminders and song sorting (2027
 ## Key Decisions
 - Songs, practice and notes belong to one service (morning or evening), never to the date alone
 - Laptop and Devotion are required in every service: they follow the slot on swaps, and publishing asks first if one is open; accepting a swap counts as accepting the slot
-- three.js is for welcoming pages, loaded late with a plain fallback (`SceneBackdrop.vue`, `src/three/`); not on songs, finance or planner pages
+- Every 2nd Sunday is led by the Men's Department (Rotation page; "Who leads?" on Lineups changes one Sunday): auto-assign and volunteering skip it, leaders type names in
 
 ## Next Steps
 - Jan 31: check that February's rotation drafted by itself (logs/rotation_draft.log), then review and publish it
