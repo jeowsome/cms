@@ -2,8 +2,9 @@
 
 Finance Team, the pastor, Pasig Admin and Administrator plan every
 department. Department users (the ones on a department's Donation record)
-add and change only their own departments' goals, regular activities,
-activities and budget requests.
+add and change only their own departments' goals and budget requests.
+Activities, and the regular activities that put dates on the calendar, are
+the Administrator's only (perms.require_calendar_editor).
 """
 import json
 from collections import defaultdict
@@ -13,6 +14,7 @@ from frappe import _
 from frappe.utils import flt, getdate, now_datetime, nowdate
 
 from church_management.api import permissions as perms
+from church_management.church_management import calendar_log
 from church_management.church_management import church_calendar as cal
 from church_management.church_management.doctype.gpoa_budget_request.gpoa_budget_request import NOT_COUNTED
 
@@ -203,6 +205,11 @@ def get_gpoa(year):
 		_label(r)
 
 	allowed = perms.planning_departments()
+	can_edit_calendar = perms.can_edit_calendar()
+
+	def calendar_rows(rows):
+		return [{**r, "can_edit": can_edit_calendar} for r in _scope(rows)]
+
 	return {
 		"exists": True,
 		"year": year,
@@ -215,14 +222,15 @@ def get_gpoa(year):
 		"public": public_summary(name),
 		"goals": _scope(goals),
 		"prev_goals": prev_goals,
-		"regular": _scope(regular),
+		"regular": calendar_rows(regular),
 		"requests": _scope(requests),
-		"activities": _scope(activities),
+		"activities": calendar_rows(activities),
 		"collections": {"this": _collections_total(year), "prev": _collections_total(year - 1)},
 		"budget": budget_summary(year),
 		"departments": _departments(),
 		"my_departments": allowed,  # None = every department
 		"is_admin": allowed is None,
+		"can_edit_calendar": can_edit_calendar,
 		"metrics": METRICS,
 		"venues": frappe.get_all("Church Venue", filters={"active": 1}, fields=["name", "on_premises"], order_by="name asc"),
 	}
@@ -256,23 +264,30 @@ def update_gpoa(name, status=None, theme=None, notes=None):
 
 
 def public_summary(gpoa):
-	"""What members would see of this year on the public calendar."""
-	counts = defaultdict(int)
-	for r in frappe.get_all(
-		"Church Activity", filters={"gpoa": gpoa},
-		fields=["status", "is_public", "count(name) as n"], group_by="status, is_public",
+	"""What the public would see of this year: `shown` in all, of which
+	`proposed` are marked tentative. `undated` stay off the public pages until
+	they have a date, `hidden` because someone chose so."""
+	out = {"shown": 0, "hidden": 0, "proposed": 0, "undated": 0}
+	for a in frappe.get_all(
+		"Church Activity", filters={"gpoa": gpoa, "status": ["!=", "Cancelled"]},
+		fields=["status", "is_public", "pastor_approval", "start_date"], limit_page_length=0,
 	):
-		if r.status in ("Confirmed", "Done"):
-			counts["shown" if r.is_public else "hidden"] += r.n
-		elif r.status == "Proposed":
-			counts["proposed"] += r.n
-	return {"shown": counts["shown"], "hidden": counts["hidden"], "proposed": counts["proposed"]}
+		if not a.is_public or a.pastor_approval == "Declined":
+			out["hidden"] += 1
+			continue
+		if not a.start_date:
+			out["undated"] += 1
+			continue
+		out["shown"] += 1
+		out["proposed"] += a.status == "Proposed"
+	return out
 
 
 @frappe.whitelist()
 def set_published(name, published):
-	"""Publish (or withdraw) a year's activities on the members' calendar.
-	Members never see budgets, transport, headcount or notes either way."""
+	"""Publish (or withdraw) a year's activities: on the public calendar and
+	the home page, and for signed-in accounts that don't plan. The public
+	never sees budgets, transport, headcount, descriptions or notes."""
 	perms.require_planning_admin()
 	doc = frappe.get_doc("GPOA", _require_gpoa(name))
 	doc.calendar_published = 1 if int(published) else 0
@@ -353,6 +368,7 @@ def _delete_row(doctype, name):
 def save_regular(data):
 	"""Save a regular activity and put its dates on the calendar straight
 	away. The calendar's "+ Activity" sends `year` instead of `gpoa`."""
+	perms.require_calendar_editor()
 	data = _loads(data)
 	if not data.get("gpoa") and data.get("year"):
 		data["gpoa"] = _gpoa_name(data["year"])
@@ -368,14 +384,14 @@ def save_regular(data):
 
 @frappe.whitelist()
 def delete_regular(name, delete_generated=1):
-	perms.require_planning_access()
+	perms.require_calendar_editor()
 	doc = frappe.get_doc("GPOA Regular Activity", name)
-	perms.require_department(doc.department)
-	for a in frappe.get_all("Church Activity", filters={"regular_activity": name}, fields=["name", "status", "start_date"]):
-		if int(delete_generated) and a.status in cal.ACTIVE_STATUSES and getdate(a.start_date) >= getdate(nowdate()):
-			frappe.delete_doc("Church Activity", a.name, ignore_permissions=True)
-		else:
-			frappe.db.set_value("Church Activity", a.name, "regular_activity", None, update_modified=False)
+	with calendar_log.through(f"Regular activity deleted: {doc.description}"):
+		for a in frappe.get_all("Church Activity", filters={"regular_activity": name}, fields=["name", "status", "start_date"]):
+			if int(delete_generated) and a.status in cal.ACTIVE_STATUSES and getdate(a.start_date) >= getdate(nowdate()):
+				frappe.delete_doc("Church Activity", a.name, ignore_permissions=True)
+			else:
+				frappe.db.set_value("Church Activity", a.name, "regular_activity", None, update_modified=False)
 	doc.delete(ignore_permissions=True)
 	return True
 
@@ -470,6 +486,12 @@ def _differs(doc, values):
 
 
 def _sync_rule(r, g, from_date):
+	"""`_sync_dates`, with its changes logged as made by this rule."""
+	with calendar_log.through(f"Regular activity: {r.description}"):
+		return _sync_dates(r, g, from_date)
+
+
+def _sync_dates(r, g, from_date):
 	"""Make a rule's calendar dates from `from_date` on match the rule.
 
 	Dates the rule still produces are updated in place (so their names and
@@ -543,8 +565,8 @@ def _sync_rule(r, g, from_date):
 @frappe.whitelist()
 def generate_dates(gpoa, regular=None, from_date=None):
 	"""Bring the calendar in line with the regular activities (saving a
-	rule already does this for that rule). See `_sync_rule`."""
-	perms.require_planning_access()
+	rule already does this for that rule). See `_sync_dates`."""
+	perms.require_calendar_editor()
 	gpoa = _require_gpoa(gpoa)
 	g = frappe.db.get_value("GPOA", gpoa, ["name", "year", "status"], as_dict=True)
 	from_date = getdate(from_date) if from_date else _default_from(g)
@@ -552,11 +574,8 @@ def generate_dates(gpoa, regular=None, from_date=None):
 	if regular:
 		filters["name"] = regular
 	rules = frappe.get_all("GPOA Regular Activity", filters=filters, fields=REGULAR_FIELDS)
-	allowed = perms.planning_departments()
 	total = {"created": 0, "updated": 0, "removed": 0, "kept": 0, "skipped": []}
 	for r in rules:
-		if allowed is not None and r.department not in allowed:
-			continue
 		res = _sync_rule(r, g, from_date)
 		for k in ("created", "updated", "removed", "kept"):
 			total[k] += res[k]
@@ -599,8 +618,8 @@ def department_budget(year):
 		d = depts[a.department]
 		d["events"] += flt(a.budget)
 		d["event_rows"].append({
-			"name": a.name, "title": a.title, "status": a.status, "start_date": str(a.start_date),
-			"end_date": str(a.end_date or a.start_date), "amount": flt(a.budget),
+			"name": a.name, "title": a.title, "status": a.status, "start_date": str(a.start_date) if a.start_date else None,
+			"end_date": str(a.end_date or a.start_date) if a.start_date else None, "amount": flt(a.budget),
 		})
 	for b in frappe.get_all(
 		"GPOA Budget Request", filters={"gpoa": name, "status": ["not in", NOT_COUNTED]},

@@ -1,9 +1,14 @@
 """Church calendar endpoints.
 
-`get_calendar` is open to guests for the public calendar page: guests (and
-users without planning access) see only confirmed, public activities and no
-budgets or notes. Planners also see proposed activities, conflicts and
-budgets, and may add and change activities for their departments.
+`get_calendar` is open to guests for the public calendar page. Who sees what:
+
+- the public: public activities of published years, high-level details only
+  (title, department, date, time, place). Proposed ones are shown as tentative.
+- every signed-in account: published years in full (budget, notes, van…).
+- planners: every year, published or not, with conflicts.
+
+Only the Administrator adds, changes or deletes activities
+(perms.require_calendar_editor); the pastor decides replacing a service.
 """
 import json
 
@@ -12,13 +17,17 @@ from frappe import _
 from frappe.utils import add_days, getdate, now_datetime
 
 from church_management.api import permissions as perms
-from church_management.api.gpoa import ACTIVITY_FIELDS, published_gpoas
+from church_management.api.gpoa import ACTIVITY_FIELDS, _gpoa_name, published_gpoas
+from church_management.church_management import calendar_log
 from church_management.church_management import church_calendar as cal
 
-PUBLIC_STATUSES = ("Confirmed", "Done")
+# Proposed activities are public too, marked as tentative.
+PUBLIC_STATUSES = ("Proposed", "Confirmed", "Done")
+FIRM_STATUSES = ("Confirmed", "Done")
+# Never add budget, sponsorship, notes, description, transport or headcount here.
 PUBLIC_FIELDS = (
 	"name", "title", "department", "status", "start_date", "end_date", "all_day",
-	"start_time", "end_time", "venue", "location_details", "service_relation", "pastor_approval",
+	"start_time", "end_time", "venue", "location_details", "service_relation",
 )
 EDITABLE = (
 	"title", "department", "status", "start_date", "end_date", "all_day", "start_time", "end_time",
@@ -58,6 +67,11 @@ def _services():
 	]
 
 
+# Which activities the public may see at all (besides being in a published year).
+# A declined request to replace a worship service has to be replanned first.
+PUBLIC_ONLY = {"is_public": 1, "pastor_approval": ["!=", "Declined"]}
+
+
 def _holidays(from_date, to_date):
 	"""Philippine holidays in the range, from the `holidays` package (an
 	ERPNext dependency). Holidays set by yearly proclamation (e.g. the Eid
@@ -70,36 +84,57 @@ def _holidays(from_date, to_date):
 	return [{"date": str(d), "name": n} for d, n in sorted(ph.items()) if from_date <= d <= to_date]
 
 
+def _is_replacing(a):
+	"""The pastor approved it, so the worship service gives way that day."""
+	return a.service_relation == cal.REPLACES and a.pastor_approval == "Approved" and a.status in FIRM_STATUSES
+
+
+def _public(a):
+	"""What anyone may know about an activity."""
+	out = _clean(a, PUBLIC_FIELDS)
+	# Whether it is a regular activity, not which rule.
+	out["is_regular"] = 1 if a.regular_activity else 0
+	if a.service_relation == cal.REPLACES and not _is_replacing(a):
+		out["service_relation"] = cal.SEPARATE  # still the pastor's decision
+	return out
+
+
 @frappe.whitelist(allow_guest=True)
-def get_calendar(from_date, to_date, include_proposed=1, include_cancelled=0):
+def get_calendar(from_date, to_date, include_proposed=1, include_cancelled=0, public=0):
+	"""Activities, services and holidays in a date range, plus the activities
+	of those years that have no date yet (`undated`, never sent to the
+	public). `public=1` gives a signed-in user exactly what the public sees."""
 	from_date, to_date = getdate(from_date), getdate(to_date)
 	if to_date < from_date or (to_date - from_date).days > MAX_RANGE_DAYS:
 		frappe.throw(_("Choose a shorter date range."))
 
-	planner = frappe.session.user != "Guest" and perms.has_planning_access()
+	signed_in = frappe.session.user != "Guest" and not int(public or 0)
+	planner = signed_in and perms.has_planning_access()
 	services = cal.active_services()
 	premises = cal.premises_venues()
 
 	statuses = list(PUBLIC_STATUSES)
-	if planner and int(include_proposed):
-		statuses.append("Proposed")
+	if signed_in and not int(include_proposed):
+		statuses.remove("Proposed")
 	if planner and int(include_cancelled):
 		statuses.append("Cancelled")
 	filters = {"status": ["in", statuses]}
-	published = published_gpoas()
 	if not planner:
-		# Members see only years the church has published, and only the
-		# activities marked public in them.
-		filters["is_public"] = 1
-		filters["gpoa"] = ["in", published or [""]]
-	rows = cal.activities_between(
-		from_date, to_date, filters, ACTIVITY_FIELDS if planner else [*PUBLIC_FIELDS, "regular_activity"]
-	)
+		# Everyone else sees only the years the church has published.
+		filters["gpoa"] = ["in", published_gpoas() or [""]]
+	if not signed_in:
+		filters.update(PUBLIC_ONLY)
+	fields = ACTIVITY_FIELDS if signed_in else [*PUBLIC_FIELDS, "pastor_approval", "regular_activity"]
+	rows = cal.activities_between(from_date, to_date, filters, fields)
+
+	years = frappe.get_all("GPOA", filters={"year": ["in", list(range(from_date.year, to_date.year + 1))]}, pluck="name")
+	in_view = [g for g in years if planner or g in filters["gpoa"][1]]
+	undated = cal.undated({**filters, "gpoa": ["in", in_view or [""]]}, fields) if signed_in else []
 
 	# Services replaced (with the pastor's approval) on specific dates.
 	replaced = []
 	for a in rows:
-		if a.service_relation == cal.REPLACES and a.pastor_approval == "Approved" and a.status in PUBLIC_STATUSES:
+		if _is_replacing(a):
 			for s, d in cal.services_overlapping(a, services):
 				replaced.append({"service": s.name, "date": str(d), "by": a.title})
 
@@ -108,22 +143,23 @@ def get_calendar(from_date, to_date, include_proposed=1, include_cancelled=0):
 		active = cal.activities_between(from_date, to_date, {"status": ["in", cal.ACTIVE_STATUSES]})
 		for a in rows:
 			a["conflicts"] = cal.conflicts_for(a, active, services, premises)
-		allowed = perms.planning_departments()
-		activities = []
-		for a in rows:
-			out = _clean(a, ACTIVITY_FIELDS + ["conflicts"])
-			out["can_edit"] = allowed is None or a.department in allowed
-			activities.append(out)
-	else:
-		# Members see whether a date is a regular activity, not which rule.
-		activities = [{**_clean(a, PUBLIC_FIELDS), "is_regular": 1 if a.regular_activity else 0} for a in rows]
 
+	can_edit = signed_in and perms.can_edit_calendar()
+
+	def full(a):
+		return {**_clean(a, ACTIVITY_FIELDS), "conflicts": a.get("conflicts") or [], "can_edit": can_edit}
+
+	view = full if signed_in else _public
 	return {
-		"activities": activities,
+		"activities": [view(a) for a in rows],
+		"undated": [view(a) for a in undated],
 		"holidays": _holidays(from_date, to_date),
 		"services": _services(),
 		"replaced": replaced,
 		"planner": planner,
+		"signed_in": signed_in,
+		"can_edit": can_edit,
+		"can_see_log": signed_in and perms.is_planning_admin(),
 		"published_years": frappe.get_all("GPOA", filters={"calendar_published": 1}, pluck="year", order_by="year asc"),
 		# Years that have a GPOA, so planners can add regular activities to them.
 		"gpoa_years": frappe.get_all("GPOA", pluck="year", order_by="year asc") if planner else [],
@@ -141,6 +177,8 @@ def get_planner_options():
 		"venues": frappe.get_all("Church Venue", filters={"active": 1}, fields=["name", "on_premises"], order_by="name asc"),
 		"services": _services(),
 		"is_pastor": perms.is_pastor(),
+		"can_edit": perms.can_edit_calendar(),
+		"gpoa_years": frappe.get_all("GPOA", pluck="year", order_by="year asc"),
 	}
 
 
@@ -168,26 +206,24 @@ def check_activity(data):
 
 @frappe.whitelist()
 def save_activity(data):
-	perms.require_planning_access()
+	"""Add or change an activity. One without a `start_date` is still
+	tentative and is planned for a `year` instead."""
+	perms.require_calendar_editor()
 	data = _loads(data)
-	perms.require_department(data.get("department"))
-	if data.get("name"):
-		doc = frappe.get_doc("Church Activity", data["name"])
-		perms.require_department(doc.department)
-	else:
-		doc = frappe.new_doc("Church Activity")
-	if data.get("status") == "Confirmed" and doc.status != "Confirmed" and not perms.is_planning_admin():
-		frappe.throw(_("Finance Team, the pastor or Pasig Admin confirms activities."), frappe.PermissionError)
+	doc = frappe.get_doc("Church Activity", data["name"]) if data.get("name") else frappe.new_doc("Church Activity")
 	_apply(doc, data)
+	if not doc.start_date and data.get("year"):
+		doc.gpoa = _gpoa_name(data["year"])
+		if not doc.gpoa:
+			frappe.throw(_("Start GPOA {0} first, then plan its activities.").format(data["year"]))
 	doc.save(ignore_permissions=True)
 	return _clean(doc.as_dict(), ACTIVITY_FIELDS)
 
 
 @frappe.whitelist()
 def delete_activity(name):
-	perms.require_planning_access()
+	perms.require_calendar_editor()
 	doc = frappe.get_doc("Church Activity", name)
-	perms.require_department(doc.department)
 	doc.delete(ignore_permissions=True)
 	return True
 
@@ -221,7 +257,8 @@ def decide_service_replacement(name, decision, remarks=None):
 	if decision == "Declined" and doc.status == "Confirmed":
 		doc.status = "Proposed"
 	doc.flags.pastor_decision = True
-	doc.save(ignore_permissions=True)
+	with calendar_log.through("Pastor's decision"):
+		doc.save(ignore_permissions=True)
 	return _clean(doc.as_dict(), ACTIVITY_FIELDS)
 
 

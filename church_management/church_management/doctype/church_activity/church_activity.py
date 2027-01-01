@@ -6,13 +6,18 @@ generated from a GPOA Regular Activity.
 Rules (see church_management/church_calendar.py):
 - an on-premises venue holds one activity at a time;
 - an activity may not overlap a worship service unless it is part of the
-  service, or replaces it with the pastor's approval.
+  service, or replaces it with the pastor's approval;
+- an activity may have no date yet (still tentative). It then belongs to a
+  GPOA year only, and is checked for clashes once it gets a date.
+
+Every create, edit and delete is recorded (church_management/calendar_log.py).
 """
 import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import getdate
 
+from church_management.church_management import calendar_log
 from church_management.church_management import church_calendar as cal
 
 # Changing any of these re-runs the conflict check.
@@ -38,7 +43,24 @@ class ChurchActivity(Document):
 		if self.is_new() or any(self.has_value_changed(f) for f in SCHEDULE_FIELDS):
 			self.check_conflicts()
 
+	def after_insert(self):
+		calendar_log.on_create(self)
+
+	def on_update(self):
+		calendar_log.on_edit(self)
+
+	def on_trash(self):
+		calendar_log.on_delete(self)
+
 	def normalise_dates(self):
+		if not self.start_date:
+			if self.regular_activity:
+				frappe.throw(_("This date comes from a regular activity, so it needs a date. Cancel it instead, and add a one-time event without a date."))
+			if self.status == "Done":
+				frappe.throw(_("Set the date before marking the activity as Done."))
+			self.end_date = self.start_time = self.end_time = None
+			self.all_day = 0
+			return
 		if not self.end_date:
 			self.end_date = self.start_date
 		if getdate(self.end_date) < getdate(self.start_date):
@@ -64,8 +86,16 @@ class ChurchActivity(Document):
 			self.pledged_amount = 0
 
 	def set_gpoa(self):
-		if not self.gpoa and self.start_date:
-			self.gpoa = frappe.db.get_value("GPOA", {"year": getdate(self.start_date).year}, "name")
+		"""The year's plan the activity belongs to: from its date, or chosen
+		by hand while it has none."""
+		if not self.start_date:
+			if not self.gpoa:
+				frappe.throw(_("Choose the year this activity is planned for."))
+			return
+		moved = not self.is_new() and self.has_value_changed("start_date")
+		if not self.gpoa or moved:
+			year = getdate(self.start_date).year
+			self.gpoa = frappe.db.get_value("GPOA", {"year": year}, "name") or (None if moved else self.gpoa)
 
 	def guard_approval(self):
 		"""Only the pastor (through api.church_calendar.decide_service_replacement)
@@ -91,6 +121,10 @@ class ChurchActivity(Document):
 
 	def check_conflicts(self):
 		if self.status not in cal.ACTIVE_STATUSES:
+			return
+		if not self.start_date:
+			if self.service_relation == cal.REPLACES and self.status == "Confirmed":
+				frappe.throw(_("Set the date first: replacing a worship service needs the pastor's approval for that date."))
 			return
 		found = cal.check(self)
 		venue = [c["message"] for c in found if c["kind"] == "venue"]

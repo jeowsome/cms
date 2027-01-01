@@ -1,0 +1,141 @@
+{# "Church Events <year>" on the home page. Data: public_events.home(). #}
+{% set ev = church_events %}
+{% set calendar_url = "/calendar#/church-calendar?year=" ~ ev.year ~ "&view=year" %}
+
+{% macro tentative(e) %}{% if e.tentative %}<span class="ml-1.5 inline-block align-middle rounded-md border border-dashed border-current px-1.5 text-xs font-medium leading-5 opacity-70">Tentative</span>{% endif %}{% endmacro %}
+
+{% macro meta(e, dark=False) %}
+<span class="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm {{ 'text-emerald-50/80' if dark else 'text-slate-500' }}">
+    <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full {{ 'ring-2 ring-white/20' if dark }}" style="background: {{ e.color }}" aria-hidden="true"></span>{{ e.department | e }}</span>
+    {% if e.until %}<span>{{ e.until }}</span>{% endif %}
+    {% if e.time %}<span>{{ e.time }}</span>{% endif %}
+    {% if e.place %}<span>{{ e.place | e }}</span>{% endif %}
+</span>
+{% endmacro %}
+
+{# One day: its date once, then everything on it. #}
+{% macro day_row(d) %}
+<li class="relative flex gap-4 py-3 {{ 'opacity-50' if d.past }}">
+    <span class="w-10 shrink-0 text-center" aria-hidden="true">
+        <span class="block font-display text-2xl font-bold leading-7 text-pine-800">{{ d.day }}</span>
+        <span class="block text-xs text-slate-500">{{ d.weekday }}</span>
+    </span>
+    <span class="sr-only">{{ d.label }}</span>
+    <div class="min-w-0 flex-1 space-y-2.5">
+        {% for e in d.events %}
+        <div><span class="block font-semibold text-slate-900 leading-snug">{{ e.title | e }}{{ tentative(e) }}</span>{{ meta(e) }}</div>
+        {% endfor %}
+    </div>
+</li>
+{% endmacro %}
+
+{% macro chevron() %}<svg class="w-4 h-4 transition-transform duration-300" :class="open && 'rotate-180'" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>{% endmacro %}
+
+<section id="events" aria-labelledby="events-heading" class="bg-slate-50 border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
+        <div class="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 mb-8" data-reveal>
+            <div>
+                <h2 id="events-heading" class="font-display text-3xl sm:text-4xl font-extrabold text-slate-900">Church Events {{ ev.year }}</h2>
+                <p class="mt-2 text-slate-500">You're welcome to join us.{% if ev.tentative %} Events marked tentative may still move.{% endif %}</p>
+            </div>
+            <a href="{{ calendar_url }}" data-opening="Opening the calendar…" class="btn-go inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold hover:border-pine-600 hover:text-pine-800 focus:outline-none focus:ring-2 focus:ring-pine-600 transition-colors">See the full {{ ev.year }} calendar</a>
+        </div>
+
+        {% if ev.now %}
+        <p class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-white border border-slate-200 px-4 py-3 text-sm text-slate-700" data-reveal>
+            <span class="font-semibold text-pine-800">Happening now</span>
+            {% for e in ev.now %}<span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background: {{ e.color }}" aria-hidden="true"></span>{{ e.title | e }}{% if e.until %}, {{ e.until }}{% endif %}</span>{% endfor %}
+        </p>
+        {% endif %}
+
+        {% if ev.next %}
+        {% set n = ev.next %}
+        <div x-data="{ open: false }">
+            <div class="grid lg:grid-cols-5 gap-5">
+                <!-- The nearest event -->
+                <article class="lg:col-span-3 relative overflow-hidden rounded-3xl bg-pine-900 text-white p-6 sm:p-9 flex flex-col" data-reveal>
+                    <div class="absolute inset-0 pointer-events-none" style="background: radial-gradient(90% 120% at 100% 0%, rgba(250,204,21,.20), transparent 60%)" aria-hidden="true"></div>
+                    <div class="relative flex items-center justify-between gap-4">
+                        <h3 class="font-display text-lg font-semibold text-emerald-50">Next event</h3>
+                        <span class="rounded-full bg-gold-400 text-pine-950 px-3.5 py-1 text-sm font-bold">{{ n.countdown }}</span>
+                    </div>
+                    <div class="relative mt-auto pt-8 sm:pt-12 flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-8">
+                        <p class="shrink-0">
+                            <span class="block font-display text-xl font-semibold text-gold-300">{{ n.month }}</span>
+                            <span class="my-4 block font-display text-8xl sm:text-9xl font-extrabold leading-[0.75] tracking-tight">{{ n.day }}</span>
+                            <span class="block text-emerald-50/80">{{ n.weekday }}</span>
+                        </p>
+                        <div class="min-w-0">
+                            <p class="font-display text-2xl sm:text-3xl font-bold leading-tight text-balance">{{ n.title | e }}{{ tentative(n) }}</p>
+                            <div class="mt-2">{{ meta(n, True) }}</div>
+                        </div>
+                    </div>
+                    {% if n.also %}
+                    <div class="relative mt-8 pt-5 border-t border-white/15">
+                        <h4 class="text-sm text-emerald-50/80">Also that day</h4>
+                        <ul class="mt-3 grid sm:grid-cols-2 gap-x-6 gap-y-3" role="list">
+                            {% for e in n.also %}<li><span class="block font-semibold leading-snug">{{ e.title | e }}{{ tentative(e) }}</span>{{ meta(e, True) }}</li>{% endfor %}
+                        </ul>
+                    </div>
+                    {% endif %}
+                </article>
+
+                <!-- The week after it -->
+                <div class="lg:col-span-2 rounded-3xl bg-white border border-slate-200 p-6 sm:p-7 flex flex-col" data-reveal style="--reveal-delay: 90ms">
+                    {% if ev.week %}
+                    <div class="flex items-baseline justify-between gap-3">
+                        <h3 class="font-display text-lg font-semibold text-slate-900">{{ ev.week.title }}</h3>
+                        <span class="text-sm text-slate-500">{{ ev.week.span }}</span>
+                    </div>
+                    <ul class="mt-2 divide-y divide-slate-100" role="list">{% for d in ev.week.days %}{{ day_row(d) }}{% endfor %}</ul>
+                    {% else %}
+                    <h3 class="font-display text-lg font-semibold text-slate-900">That's the last one planned</h3>
+                    <p class="mt-2 text-slate-500">More events will appear here once they are set.</p>
+                    {% endif %}
+                </div>
+            </div>
+
+            {% if ev.month.count > 1 %}
+            <!-- Everything in that month -->
+            <div class="fold" :class="open && 'fold-open'" :inert="!open" id="events-month">
+                <div>
+                    <div class="mt-5 rounded-3xl bg-white border border-slate-200 p-6 sm:p-7">
+                        <h3 class="font-display text-lg font-semibold text-slate-900">All of {{ ev.month.name }} {{ ev.month.year }}</h3>
+                        <ul class="mt-2 sm:columns-2 lg:columns-3 gap-x-8 [&>li]:break-inside-avoid" role="list">{% for d in ev.month.days %}{{ day_row(d) }}{% endfor %}</ul>
+                        {% if ev.weekly %}<p class="mt-4 pt-4 border-t border-slate-100 text-sm text-slate-500">Every week: {% for w in ev.weekly %}{{ w.title | e }}, {{ w.when }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+                    </div>
+                </div>
+            </div>
+            <div class="mt-5 text-center">
+                <button type="button" @click="open = !open" :aria-expanded="open" aria-controls="events-month" class="inline-flex items-center gap-2 px-5 py-3 rounded-lg text-pine-800 font-semibold hover:bg-pine-50 focus:outline-none focus:ring-2 focus:ring-pine-600 transition-colors cursor-pointer">
+                    <span x-text="open ? 'Show less' : 'See all {{ ev.month.count }} {{ ev.month.name }} events'">See all {{ ev.month.count }} {{ ev.month.name }} events</span>{{ chevron() }}
+                </button>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if ev.upcoming %}
+        <h3 class="mt-12 mb-5 font-display text-2xl font-bold text-slate-900" data-reveal>Upcoming</h3>
+        <div class="grid {{ 'md:grid-cols-2' if ev.upcoming | length > 1 }} gap-5 items-start">
+            {% for m in ev.upcoming %}
+            <div class="rounded-3xl bg-white border border-slate-200 p-6 sm:p-7" x-data="{ open: false }" data-reveal style="--reveal-delay: {{ loop.index0 * 90 }}ms">
+                <div class="flex items-baseline justify-between gap-3">
+                    <h4 class="font-display text-xl font-bold text-slate-900">{{ m.name }}{% if m.year != ev.year %} {{ m.year }}{% endif %}</h4>
+                    <span class="text-sm text-slate-500">{{ m.count }} event{{ "s" if m.count != 1 }}</span>
+                </div>
+                <ul class="mt-2 divide-y divide-slate-100" role="list">{% for d in m.days[:3] %}{{ day_row(d) }}{% endfor %}</ul>
+                {% if m.days | length > 3 %}
+                <div class="fold" :class="open && 'fold-open'" :inert="!open" id="events-{{ m.name | lower }}"><div>
+                    <ul class="divide-y divide-slate-100 border-t border-slate-100" role="list">{% for d in m.days[3:] %}{{ day_row(d) }}{% endfor %}</ul>
+                </div></div>
+                <button type="button" @click="open = !open" :aria-expanded="open" aria-controls="events-{{ m.name | lower }}" class="mt-2 -ml-3 inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-pine-800 font-semibold hover:bg-pine-50 focus:outline-none focus:ring-2 focus:ring-pine-600 transition-colors cursor-pointer">
+                    <span x-text="open ? 'Show less' : 'See the rest of {{ m.name }}'">See the rest of {{ m.name }}</span>{{ chevron() }}
+                </button>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+</section>

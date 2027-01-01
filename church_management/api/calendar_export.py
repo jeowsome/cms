@@ -3,7 +3,8 @@
 Sheets:
   Events    every activity of the year (cancelled ones too, greyed), with
             date, time, department, Regular / Special event, status, place,
-            budget, sponsorship, transport, headcount and notes
+            budget, sponsorship, transport, headcount and notes; activities
+            planned for the year without a date yet are at the end
   Summary   events and calendar budget per month and per department
   Holidays  the year's Philippine holidays
 
@@ -54,6 +55,8 @@ def export_calendar(year):
 
 
 def _time(a):
+	if not a.start_date:
+		return ""
 	if a.all_day:
 		return "All day"
 	st, et = cal.to_time(a.start_time), cal.to_time(a.end_time)
@@ -85,6 +88,9 @@ def build_workbook(year):
 		order_by="start_date asc, start_time asc, department asc, title asc",
 		limit_page_length=0,
 	)
+	gpoa = frappe.db.get_value("GPOA", {"year": year}, "name")
+	if gpoa:
+		rows += cal.undated({"gpoa": gpoa}, FIELDS)
 	from church_management.api.church_calendar import _holidays
 
 	holidays = _holidays(date(year, 1, 1), date(year, 12, 31))
@@ -103,7 +109,9 @@ def build_workbook(year):
 	_header(ws, 4, labels, widths)
 	r = 5
 	for a in rows:
-		sd, ed = getdate(a.start_date), getdate(a.end_date or a.start_date)
+		# getdate(None) is today, so a missing date must not reach it.
+		sd = getdate(a.start_date) if a.start_date else "No date yet"
+		ed = getdate(a.end_date) if a.end_date else sd
 		regular = bool(a.regular_activity)
 		place = " · ".join(x for x in (a.venue, a.location_details) if x)
 		notes = " ".join(x.strip() for x in (a.notes, a.details) if x and x.strip())
@@ -140,10 +148,17 @@ def build_workbook(year):
 	_header(ws, 4, ["Month", "Events", "Regular dates", "Special events", "Budget"], [16, 10, 14, 14, 14])
 	r = 5
 	for m in range(12):
-		items = [a for a in live if getdate(a.start_date).year == year and getdate(a.start_date).month == m + 1]
+		items = [a for a in live if a.start_date and getdate(a.start_date).year == year and getdate(a.start_date).month == m + 1]
 		vals = [MONTHS[m], len(items), sum(1 for a in items if a.regular_activity),
 			sum(1 for a in items if not a.regular_activity), sum(flt(a.budget) for a in items)]
 		for col, v in enumerate(vals, start=1):
+			c = ws.cell(row=r, column=col, value=v)
+			if col == 5:
+				c.number_format = MONEY
+		r += 1
+	items = [a for a in live if not a.start_date]
+	if items:
+		for col, v in enumerate(["No date yet", len(items), 0, len(items), sum(flt(a.budget) for a in items)], start=1):
 			c = ws.cell(row=r, column=col, value=v)
 			if col == 5:
 				c.number_format = MONEY

@@ -42,7 +42,7 @@ const services = ref(false);
       <AppButton class="mt-4" @click="router.push(`/gpoa/${year}`)">Open GPOA {{ year }}</AppButton>
     </div>
     <template v-else>
-      <p v-if="data.my_departments" class="mb-3 text-xs text-gray-500">You plan for {{ data.my_departments.join(", ") }}. Other departments are shown read-only.</p>
+      <p v-if="!data.can_edit_calendar" class="mb-3 text-xs text-gray-500">Only the Administrator adds or changes regular activities for now.</p>
       <RegularTab :data="data" @changed="refetch" />
     </template>
 

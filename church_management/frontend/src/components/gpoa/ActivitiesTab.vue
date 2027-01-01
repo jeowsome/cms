@@ -22,9 +22,12 @@ const rows = computed(() =>
 );
 const byMonth = computed(() => {
   const out = [];
+  const add = (name, items) => {
+    if (items.length) out.push({ name, items, total: items.filter((a) => a.status !== "Cancelled").reduce((s, a) => s + (a.budget || 0), 0) });
+  };
+  add("No date yet", rows.value.filter((a) => !a.start_date));
   for (let m = 0; m < 12; m++) {
-    const items = rows.value.filter((a) => Number(a.start_date.slice(5, 7)) === m + 1);
-    if (items.length) out.push({ name: MONTHS[m], items, total: items.filter((a) => a.status !== "Cancelled").reduce((s, a) => s + (a.budget || 0), 0) });
+    add(MONTHS[m], rows.value.filter((a) => a.start_date && Number(a.start_date.slice(5, 7)) === m + 1));
   }
   return out;
 });
@@ -61,10 +64,10 @@ const STATUS_CLASS = {
         </label>
         <span class="text-xs text-gray-500">{{ rows.length }} activities · {{ peso(total) }}</span>
       </div>
-      <AppButton size="sm" @click="open()">+ Activity</AppButton>
+      <AppButton v-if="data.can_edit_calendar" size="sm" @click="open()">+ Activity</AppButton>
     </div>
 
-    <p v-if="!byMonth.length" class="p-6 text-center text-sm text-gray-400 bg-white rounded-2xl border border-gray-200">No activities yet. Add them here or by double-clicking a day on the calendar.</p>
+    <p v-if="!byMonth.length" class="p-6 text-center text-sm text-gray-400 bg-white rounded-2xl border border-gray-200">No activities yet.{{ data.can_edit_calendar ? " Add them here or by double-clicking a day on the calendar." : " The Administrator adds them." }}</p>
     <section v-for="m in byMonth" :key="m.name" class="mb-4">
       <div class="flex items-baseline justify-between mb-1.5 px-1">
         <h3 class="text-xs font-bold uppercase tracking-wide text-gray-500">{{ m.name }}</h3>
@@ -89,7 +92,7 @@ const STATUS_CLASS = {
     <ActivityModal
       :is-open="modal.open"
       :activity="modal.activity"
-      :defaults="{ gpoa: data.gpoa.name, start_date: `${data.year}-01-01` }"
+      :defaults="{ gpoa: data.gpoa.name, start_date: `${data.year}-01-01`, year: data.year }"
       :options="options || {}"
       @close="modal.open = false"
       @saved="saved"

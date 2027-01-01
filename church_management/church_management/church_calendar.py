@@ -263,8 +263,8 @@ def conflicts_for(a, others, services, premises):
 
 	Returns a list of dicts: kind 'service' (overlaps a worship service) or
 	'venue' (same on-premises venue at the same time)."""
-	if (a.get("status") or "Proposed") not in ACTIVE_STATUSES:
-		return []
+	if (a.get("status") or "Proposed") not in ACTIVE_STATUSES or not a.get("start_date"):
+		return []  # cancelled, done, or no date yet: nothing to clash with
 	relation = a.get("service_relation") or SEPARATE
 	out = []
 	if relation != PART_OF_SERVICE:
@@ -326,6 +326,14 @@ def activities_between(from_date, to_date, extra_filters=None, fields=None):
 	return frappe.get_all(
 		"Church Activity", filters=filters, fields=fields or ACTIVITY_FIELDS,
 		order_by="start_date asc, start_time asc", limit_page_length=0,
+	)
+
+
+def undated(extra_filters=None, fields=None):
+	"""Activities still waiting for a date."""
+	return frappe.get_all(
+		"Church Activity", filters={"start_date": ["is", "not set"], **(extra_filters or {})},
+		fields=fields or ACTIVITY_FIELDS, order_by="title asc", limit_page_length=0,
 	)
 
 

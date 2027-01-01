@@ -24,16 +24,20 @@
     }
     .jbc-splash img { width: 88px; height: 88px; border-radius: 9999px; box-shadow: 0 0 0 8px rgba(255,255,255,0.08); }
     .jbc-splash p {
-        margin: 0; color: #d1fae5; font-size: 14px; font-weight: 600; letter-spacing: 0.08em;
-        text-transform: uppercase; font-family: ui-sans-serif, system-ui, sans-serif;
+        margin: 0; color: #d1fae5; font-size: 15px; font-weight: 600;
+        font-family: ui-sans-serif, system-ui, sans-serif; transition: opacity 0.35s ease;
     }
+    .jbc-splash { animation: jbc-in 0.5s ease-out both; }
+    .jbc-splash img { animation: jbc-breathe 2.6s ease-in-out infinite; }
+    @keyframes jbc-in { from { opacity: 0; } }
+    @keyframes jbc-breathe { 50% { transform: scale(1.04); box-shadow: 0 0 0 14px rgba(255,255,255,0.05); } }
     .jbc-splash .spinner {
         width: 22px; height: 22px; border-radius: 9999px;
         border: 3px solid rgba(250, 204, 21, 0.25); border-top-color: #facc15;
         animation: jbc-spin 0.8s linear infinite;
     }
     @keyframes jbc-spin { to { transform: rotate(360deg); } }
-    @media (prefers-reduced-motion: reduce) { .jbc-splash .spinner { animation-duration: 2s; } }
+    @media (prefers-reduced-motion: reduce) { .jbc-splash, .jbc-splash img { animation: none; } .jbc-splash .spinner { animation-duration: 2s; } }
 </style>
 {% endblock %}
 
@@ -46,10 +50,17 @@
     <div class="jbc-splash" aria-label="Loading">
         <img src="/assets/church_management/images/jbc-logo-192.png" alt="Jezreel Baptist Church logo">
         <div class="spinner" aria-hidden="true"></div>
-        <p>Loading calendar&hellip;</p>
+        <p role="status" id="splash-text">Opening the church calendar&hellip;</p>
     </div>
 </div>
 <script>
+    // Say what is going on while the calendar's files arrive.
+    [[2500, "Setting out this year's events…"], [7000, "Your connection seems slow. Almost there…"], [16000, "Still trying. You can also refresh the page."]].forEach(([wait, text]) => setTimeout(() => {
+        const p = document.getElementById("splash-text");
+        if (!p) return; // the calendar is up
+        p.style.opacity = 0;
+        setTimeout(() => { p.textContent = text; p.style.opacity = 1; }, 350);
+    }, wait));
     window.csrfToken = "{{ csrf_token }}";
     // Open the public calendar route on first paint.
     if (!location.hash || location.hash === "#/") {

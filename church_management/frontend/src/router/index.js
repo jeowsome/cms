@@ -12,6 +12,7 @@ const routes = [
   // Church calendar: public members' page, and the signed-in view
   // (planners also see proposed activities and conflicts).
   { path: "/church-calendar", name: "PublicCalendar", component: () => import("@/pages/ChurchCalendar.vue"), props: { publicView: true }, meta: { public: true, chrome: false } },
+  { path: "/calendar/log", name: "CalendarLog", component: () => import("@/pages/CalendarLog.vue"), meta: { requiresAuth: true, requiresPlanningAdmin: true } },
   { path: "/calendar", name: "ChurchCalendar", component: () => import("@/pages/ChurchCalendar.vue"), meta: { requiresAuth: true } },
 
   // GPOA planning: Finance, pastor, Pasig Admin, and department users for their departments
@@ -120,6 +121,7 @@ function accessRedirect(to, session) {
     (to.meta.requiresFinance && !session.hasFinanceAccess) ||
     (to.meta.requiresDonation && !session.hasDonationAccess) ||
     (to.meta.requiresPlanning && !session.hasPlanningAccess) ||
+    (to.meta.requiresPlanningAdmin && !session.isPlanningAdmin) ||
     (to.meta.requiresMusic && !session.hasMusicAccess) ||
     (to.meta.requiresWorshipLeader && !session.isWorshipLeader) ||
     (to.meta.requiresLeader && !session.isLeader) ||

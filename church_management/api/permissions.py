@@ -256,6 +256,19 @@ def require_planning_admin():
 		frappe.throw("Only Finance Team, the pastor or Pasig Admin can do this.", frappe.PermissionError)
 
 
+def can_edit_calendar(user=None):
+	"""Adds, edits and deletes calendar activities, and the regular
+	activities that put dates on it: the Administrator only, for now."""
+	return is_admin(user)
+
+
+def require_calendar_editor():
+	if not can_edit_calendar():
+		frappe.throw(
+			"Only the Administrator can add, change or delete calendar activities.", frappe.PermissionError
+		)
+
+
 def require_department(department):
 	"""Department users may only change their own departments' entries."""
 	allowed = planning_departments()

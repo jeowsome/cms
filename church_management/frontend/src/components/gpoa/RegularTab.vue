@@ -19,8 +19,8 @@ const groups = computed(() => {
   return Object.entries(out).sort(([a], [b]) => a.localeCompare(b));
 });
 const total = computed(() => props.data.regular.filter((r) => r.active).reduce((s, r) => s + (r.annual_budget || 0), 0));
-const departments = computed(() => props.data.my_departments ?? props.data.departments);
-const canAdd = computed(() => departments.value.length > 0);
+// Regular activities put dates on the calendar: the Administrator's only.
+const canAdd = computed(() => !!props.data.can_edit_calendar);
 
 // ---------- form
 const editing = ref(null); // { rule } while the form is open
@@ -47,7 +47,7 @@ async function remove(r) {
 // ---------- re-sync every rule
 const busy = ref(false);
 async function generate() {
-  if (!confirm(`Bring the ${props.data.year} calendar in line with every regular activity you plan for, from today on? Dates edited by hand are kept.`)) return;
+  if (!confirm(`Bring the ${props.data.year} calendar in line with every regular activity, from today on? Dates edited by hand are kept.`)) return;
   busy.value = true;
   try {
     result.value = { ...(await call(API + "generate_dates", { gpoa: props.data.gpoa.name })), title: null };
@@ -71,7 +71,7 @@ function toggle(name) {
     <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
       <p class="text-xs text-gray-500">What departments do every week, month or quarter. {{ data.regular.length }} activities · {{ peso(total) }} a year.</p>
       <div class="flex gap-2">
-        <AppButton size="sm" variant="secondary" :loading="busy" title="Re-create the calendar dates of every regular activity" @click="generate()">Refresh calendar</AppButton>
+        <AppButton v-if="canAdd" size="sm" variant="secondary" :loading="busy" title="Re-create the calendar dates of every regular activity" @click="generate()">Refresh calendar</AppButton>
         <AppButton v-if="canAdd" size="sm" @click="openForm()">+ Activity</AppButton>
       </div>
     </div>
@@ -132,7 +132,7 @@ function toggle(name) {
       :rule="editing.rule"
       :year="data.year"
       :gpoa="data.gpoa.name"
-      :departments="departments"
+      :departments="data.departments"
       :venues="data.venues"
       @close="editing = null"
       @saved="onSaved"

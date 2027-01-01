@@ -12,6 +12,7 @@ import ActivitiesTab from "@/components/gpoa/ActivitiesTab.vue";
 import RequestsTab from "@/components/gpoa/RequestsTab.vue";
 import BudgetTab from "@/components/gpoa/BudgetTab.vue";
 import { peso } from "@/utils/calendar";
+import { setYearPublished } from "@/utils/publishYear";
 
 /** GPOA — General Planning of Activities. One page per year: goals,
  * regular activities, dated activities, budget requests and the budget
@@ -104,18 +105,9 @@ async function saveNotes() {
 // ---------- public calendar
 const publishing = ref(false);
 async function setPublished(on) {
-  const d = data.value;
-  const conflicts = stats.value?.conflicts || 0;
-  const msg = on
-    ? `Publish GPOA ${year.value} to the public calendar?\n\nMembers will see ${d.public.shown} confirmed activities (dates, times and venues only, never budgets, transport or notes).` +
-      (d.public.proposed ? `\n${d.public.proposed} proposed activities stay hidden until confirmed.` : "") +
-      (conflicts ? `\n\n⚠ ${conflicts} activities still have conflicts.` : "")
-    : `Withdraw GPOA ${year.value} from the public calendar? Members will see only the worship services for ${year.value}.`;
-  if (!confirm(msg)) return;
   publishing.value = true;
   try {
-    await call("church_management.api.gpoa.set_published", { name: d.gpoa.name, published: on ? 1 : 0 });
-    await refetch();
+    if (await setYearPublished(data.value, on)) await refetch();
   } catch (e) {
     alert(e.message);
   } finally {
@@ -186,19 +178,20 @@ const STATUS_CLASS = { Planning: "bg-amber-100 text-amber-800", Approved: "bg-em
           </p>
           <p class="text-xs text-gray-500 mt-0.5">
             <template v-if="data.gpoa.calendar_published">
-              Members see {{ data.public.shown }} confirmed activities<template v-if="data.gpoa.published_on"> · since {{ data.gpoa.published_on.slice(0, 10) }}</template><template v-if="data.gpoa.published_by"> by {{ data.gpoa.published_by }}</template>.
+              The public sees {{ data.public.shown }} activities on jbc-pasig.com<template v-if="data.gpoa.published_on"> · since {{ data.gpoa.published_on.slice(0, 10) }}</template><template v-if="data.gpoa.published_by"> by {{ data.gpoa.published_by }}</template>.
             </template>
-            <template v-else>Members see only the worship services for {{ year }}. Publishing shows {{ data.public.shown }} confirmed activities.</template>
-            <template v-if="data.public.proposed"> {{ data.public.proposed }} proposed stay hidden until confirmed.</template>
-            <template v-if="data.public.hidden"> {{ data.public.hidden }} marked not public.</template>
-            Budgets, transport, headcount and notes are never shown.
+            <template v-else>Only planners see the {{ year }} activities. Publishing shows {{ data.public.shown }} of them on jbc-pasig.com.</template>
+            <template v-if="data.public.proposed">{{ " " }}{{ data.public.proposed }} are proposed and marked “Tentative”.</template>
+            <template v-if="data.public.undated">{{ " " }}{{ data.public.undated }} with no date yet, hidden until they have one.</template>
+            <template v-if="data.public.hidden">{{ " " }}{{ data.public.hidden }} marked not public.</template>
+            {{ " " }}The public never sees budgets, van, headcount, descriptions or notes.
           </p>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <a href="/calendar" target="_blank" rel="noopener" class="text-xs font-semibold text-brand-700 hover:underline">Open public calendar ↗</a>
+          <a :href="`/calendar#/church-calendar?year=${year}`" target="_blank" rel="noopener" class="text-xs font-semibold text-brand-700 hover:underline">Open public calendar ↗</a>
           <template v-if="data.is_admin">
-            <AppButton v-if="data.gpoa.calendar_published" size="sm" variant="secondary" :loading="publishing" @click="setPublished(false)">Unpublish</AppButton>
-            <AppButton v-else size="sm" :loading="publishing" @click="setPublished(true)">Publish</AppButton>
+            <AppButton v-if="data.gpoa.calendar_published" size="sm" variant="secondary" :loading="publishing" @click="setPublished(false)">Unpublish {{ year }}</AppButton>
+            <AppButton v-else size="sm" :loading="publishing" @click="setPublished(true)">Publish {{ year }}</AppButton>
           </template>
         </div>
       </div>
@@ -210,7 +203,7 @@ const STATUS_CLASS = { Planning: "bg-amber-100 text-amber-800", Approved: "bg-em
                 @click="tab = t.key">{{ t.label }}</button>
       </div>
 
-      <p v-if="data.my_departments" class="mb-3 text-xs text-gray-500">You plan for {{ data.my_departments.join(", ") }}. Other departments are shown read-only.</p>
+      <p v-if="data.my_departments" class="mb-3 text-xs text-gray-500">You plan the goals and budget requests of {{ data.my_departments.join(", ") }}. The rest is shown read-only.</p>
 
       <GoalsTab v-if="tab === 'goals'" :data="data" />
       <RegularTab v-else-if="tab === 'regular'" :data="data" @changed="refetch" />

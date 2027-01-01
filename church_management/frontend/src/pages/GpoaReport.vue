@@ -29,7 +29,7 @@ function toggle(d) {
 const events = computed(() =>
   rows.value
     .flatMap((r) => r.event_rows.map((e) => ({ ...e, department: r.department })))
-    .sort((a, b) => a.start_date.localeCompare(b.start_date))
+    .sort((a, b) => (a.start_date || "9999").localeCompare(b.start_date || "9999")) // no date yet: last
 );
 const unbudgeted = computed(() => events.value.filter((e) => !e.amount).length);
 
@@ -46,7 +46,7 @@ function exportCsv() {
   lines.push(["Total", t.regular, t.events, t.requests, t.total].map(q).join(","));
   lines.push("");
   lines.push(["Date", "Department", "Planned event", "Status", "Cost"].map(q).join(","));
-  for (const e of events.value) lines.push([e.start_date, e.department, e.title, e.status, e.amount].map(q).join(","));
+  for (const e of events.value) lines.push([e.start_date || "No date yet", e.department, e.title, e.status, e.amount].map(q).join(","));
   const blob = new Blob([lines.join("\n")], { type: "text/csv" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -148,7 +148,7 @@ function exportCsv() {
                       <p class="font-bold text-gray-700 mb-1">Planned events</p>
                       <p v-if="!r.event_rows.length" class="text-gray-400">None.</p>
                       <div v-for="x in r.event_rows" :key="x.name" class="flex justify-between gap-2 py-0.5">
-                        <span class="min-w-0"><span class="text-gray-400 tabular">{{ fmtDate(x.start_date) }}</span> <span class="text-gray-800">{{ x.title }}</span> <span v-if="x.status !== 'Confirmed'" class="text-[10px] uppercase text-gray-400">{{ x.status }}</span></span>
+                        <span class="min-w-0"><span class="text-gray-400 tabular">{{ x.start_date ? fmtDate(x.start_date) : "No date yet" }}</span> <span class="text-gray-800">{{ x.title }}</span> <span v-if="x.status !== 'Confirmed'" class="text-[10px] uppercase text-gray-400">{{ x.status }}</span></span>
                         <span class="tabular font-semibold shrink-0">{{ x.amount ? peso(x.amount) : "—" }}</span>
                       </div>
                     </div>
@@ -192,7 +192,7 @@ function exportCsv() {
           <tbody>
             <tr v-if="!events.length"><td colspan="5" class="px-3 py-6 text-center text-gray-400">No planned events.</td></tr>
             <tr v-for="e in events" :key="e.name" class="border-t border-gray-100">
-              <td class="px-3 py-2 whitespace-nowrap tabular text-gray-600">{{ fmtDate(e.start_date, { weekday: "short", month: "short", day: "numeric" }) }}<template v-if="e.end_date !== e.start_date"> – {{ fmtDate(e.end_date) }}</template></td>
+              <td class="px-3 py-2 whitespace-nowrap tabular text-gray-600">{{ e.start_date ? fmtDate(e.start_date, { weekday: "short", month: "short", day: "numeric" }) : "No date yet" }}<template v-if="e.end_date !== e.start_date"> – {{ fmtDate(e.end_date) }}</template></td>
               <td class="px-3 py-2 font-semibold text-gray-900">{{ e.title }}</td>
               <td class="px-3 py-2 whitespace-nowrap"><span class="inline-block w-2 h-2 rounded-full mr-1.5" :class="deptColor(e.department).dot" />{{ deptShort(e.department) }}</td>
               <td class="px-3 py-2 text-xs text-gray-500">{{ e.status }}</td>

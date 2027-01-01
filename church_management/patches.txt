@@ -6,3 +6,5 @@ church_management.patches.v2026_11.seed_finance_masters
 church_management.patches.v2026_11.backfill_2026_lines
 church_management.patches.v2026_11.apply_2026_corrections
 church_management.patches.v2026_12.twice_a_month_to_monthly
+church_management.patches.v2026_12.start_calendar_log
+

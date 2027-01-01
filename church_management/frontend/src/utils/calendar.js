@@ -146,11 +146,32 @@ export function fmtDate(s, opts = { month: "short", day: "numeric" }) {
   return parseIso(s).toLocaleDateString("en-PH", opts);
 }
 export function fmtRange(a) {
+  if (!a.start_date) return "No date yet";
   const same = !a.end_date || a.end_date === a.start_date;
   const d = same ? fmtDate(a.start_date, { weekday: "short", month: "short", day: "numeric" })
     : `${fmtDate(a.start_date, { weekday: "short", month: "short", day: "numeric" })} – ${fmtDate(a.end_date, { weekday: "short", month: "short", day: "numeric" })}`;
   const t = a.all_day ? "" : !a.start_time ? " · time not set" : ` · ${fmtTime(a.start_time)}–${fmtTime(a.end_time)}`;
   return d + t;
+}
+
+/** Sorted ISO dates → runs of days in a row: [{ start, end, days }]. */
+export function dateRuns(dates) {
+  const out = [];
+  for (const d of dates) {
+    const last = out[out.length - 1];
+    if (last && addDays(last.end, 1) === d) {
+      last.end = d;
+      last.days++;
+    } else out.push({ start: d, end: d, days: 1 });
+  }
+  return out;
+}
+export function fmtRun(r) {
+  if (r.start === r.end) return fmtDate(r.start);
+  return `${fmtDate(r.start)}–${r.start.slice(0, 7) === r.end.slice(0, 7) ? Number(r.end.slice(8)) : fmtDate(r.end)}`;
+}
+export function fmtRuns(dates) {
+  return dateRuns(dates).map(fmtRun).join(", ");
 }
 
 /** Map ISO date → activities touching that date. */

@@ -215,7 +215,7 @@
  "index_web_pages_for_search": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-17 10:00:00.000000",
+ "modified": "2026-12-31 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Church Management",
  "name": "GPOA Regular Activity",
@@ -236,9 +236,6 @@
   {
    "role": "Finance Team",
    "read": 1,
-   "write": 1,
-   "create": 1,
-   "delete": 1,
    "report": 1,
    "export": 1,
    "print": 1,
