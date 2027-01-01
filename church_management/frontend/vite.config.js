@@ -29,7 +29,10 @@ export default defineConfig({
       input: path.resolve(__dirname, "src/main.js"),
       output: {
         entryFileNames: `assets/index-${buildId}.js`,
-        chunkFileNames: `assets/[name]-${buildId}.js`,
+        // three.js is big and imports nothing of ours: named by its content, so
+        // phones don't download it again after every deploy.
+        manualChunks: (id) => (id.includes("/node_modules/three/") ? "three" : undefined),
+        chunkFileNames: (c) => (c.name === "three" ? "assets/three-[hash].js" : `assets/[name]-${buildId}.js`),
         assetFileNames: `assets/[name]-${buildId}[extname]`,
       },
     },

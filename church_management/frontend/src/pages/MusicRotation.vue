@@ -8,6 +8,7 @@ import { fmtDate, fmtTime, daysUntil } from "@/utils/musicFormat";
 import MusicHeader from "@/components/MusicHeader.vue";
 import Skeleton from "@/components/music/Skeleton.vue";
 import InfoTip from "@/components/music/InfoTip.vue";
+import SlotLights from "@/components/music/SlotLights.vue";
 
 const API = "church_management.api.music_schedule.";
 const router = useRouter();
@@ -16,6 +17,7 @@ const loading = ref(true);
 const saving = ref(false);
 const busy = ref("");
 const dirty = ref(false);
+const lineup = ref([]); // next month: [{ evening, slots: [filled?] }]
 
 async function load() {
   try {
@@ -26,8 +28,23 @@ async function load() {
   } finally {
     loading.value = false;
   }
+  loadLineup();
 }
 onMounted(load);
+// Counted like the Lineups page: the slots each service needs, plus any extra duty someone has.
+async function loadLineup() {
+  const m = s.value?.next_month;
+  if (!m) return;
+  try {
+    const b = await call(API + "get_board", { month: m.month, year: m.year });
+    lineup.value = b.services.map((v) => ({
+      evening: v.service === "Evening",
+      slots: v.slots.filter((x) => x.required || x.member).map((x) => x.status !== "open"),
+    }));
+  } catch {
+    lineup.value = []; // the page works without it
+  }
+}
 
 function touch() {
   dirty.value = true;
@@ -146,6 +163,7 @@ const practiceTimeInput = computed({
             <RouterLink to="/music/lineup" class="rounded-xl px-3 py-2.5 text-sm font-semibold text-stone-300 hover:text-white">Open lineups →</RouterLink>
           </div>
         </div>
+        <SlotLights v-if="lineup.length" class="relative mt-4" :services="lineup" />
       </section>
 
       <div class="grid gap-5 lg:grid-cols-5">

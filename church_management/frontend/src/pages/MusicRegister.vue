@@ -4,6 +4,8 @@ import { useRouter } from "vue-router";
 import { call } from "@/composables/useFrappeApi";
 import DateInput from "@/components/DateInput.vue";
 import { cleanEnvelope } from "@/utils/envelope";
+import LightBurst from "@/components/LightBurst.vue";
+import StageLights from "@/components/StageLights.vue";
 
 const router = useRouter();
 const skillsCatalog = ref([]);
@@ -123,9 +125,11 @@ function reset() {
 
 <template>
   <div v-if="!submitted" class="bg-[#f0eee9] w-full" style="min-height:100%">
-    <div class="relative bg-gradient-to-br from-rose-600 to-rose-800 text-white px-6 sm:px-12 pt-14 pb-20 overflow-hidden">
-      <div class="absolute -top-20 -right-20 w-64 h-64 rounded-full bg-white/10" />
-      <div class="absolute top-32 -left-12 w-40 h-40 rounded-full bg-white/5" />
+    <div class="relative bg-gradient-to-br from-[#A91038] via-[#8a0d2e] to-[#3b0716] text-white px-6 sm:px-12 pt-14 pb-20 overflow-hidden">
+      <StageLights>
+        <div class="absolute -top-20 -right-20 w-64 h-64 rounded-full bg-white/10" />
+        <div class="absolute top-32 -left-12 w-40 h-40 rounded-full bg-white/5" />
+      </StageLights>
       <div class="relative max-w-2xl">
         <div class="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.25em] text-rose-200 mb-3">
           <span class="w-8 h-px bg-rose-300" />
@@ -286,12 +290,13 @@ function reset() {
 
   <div v-else class="bg-[#f0eee9] w-full p-6 sm:p-12" style="min-height:100%">
     <div class="max-w-2xl mx-auto bg-white rounded-2xl shadow-xl ring-1 ring-ink-100 overflow-hidden">
-      <div class="px-8 py-10 text-center bg-gradient-to-br from-emerald-50 to-emerald-100/50 border-b border-emerald-200">
-        <div class="w-14 h-14 mx-auto rounded-full bg-emerald-600 flex items-center justify-center text-white shadow-lg">
+      <div class="relative overflow-hidden px-8 py-10 text-center text-white bg-gradient-to-br from-emerald-800 to-emerald-950">
+        <LightBurst />
+        <div data-burst class="relative w-14 h-14 mx-auto rounded-full bg-white flex items-center justify-center text-emerald-700 shadow-lg">
           <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
         </div>
-        <h1 class="font-display font-bold text-3xl text-ink-900 mt-4">Registration received.</h1>
-        <p class="text-ink-600 text-sm mt-1.5">A receipt has been sent to <strong class="font-semibold">{{ form.email }}</strong></p>
+        <h1 class="relative font-display font-bold text-3xl mt-4">Registration received.</h1>
+        <p class="relative text-emerald-50 text-sm mt-1.5">A receipt has been sent to <strong class="font-semibold">{{ form.email }}</strong></p>
       </div>
       <div class="px-8 py-6">
         <div class="text-[10px] font-black uppercase tracking-widest text-ink-400 mb-2">What happens next</div>

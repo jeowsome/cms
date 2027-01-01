@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { useSessionStore } from "@/stores/session";
 import { homeRoute } from "@/router";
+import StageLights from "@/components/StageLights.vue";
 
 const router = useRouter();
 const route = useRoute();
@@ -41,8 +42,8 @@ async function submit() {
   <div class="min-h-full flex items-center justify-center px-4 py-10">
     <div class="w-full max-w-md">
       <div class="bg-white rounded-2xl shadow-xl ring-1 ring-ink-100 overflow-hidden">
-        <div class="bg-gradient-to-br from-rose-600 to-rose-800 text-white px-8 py-10 relative overflow-hidden">
-          <div class="absolute -top-12 -right-12 w-40 h-40 rounded-full bg-white/10" />
+        <div class="bg-gradient-to-br from-[#A91038] via-[#8a0d2e] to-[#3b0716] text-white px-8 py-10 relative overflow-hidden">
+          <StageLights><div class="absolute -top-12 -right-12 w-40 h-40 rounded-full bg-white/10" /></StageLights>
           <div class="relative">
             <div class="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.25em] text-rose-200 mb-3">
               <span class="w-8 h-px bg-rose-300" />

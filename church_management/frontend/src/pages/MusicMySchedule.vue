@@ -5,6 +5,7 @@ let resume = null; // { month, opened, filter }
 
 <script setup>
 /** Member workspace: my upcoming slots with accept / swap / decline, songs and lineup. */
+import StageLights from "@/components/StageLights.vue";
 import PushPromo from "@/components/music/PushPromo.vue";
 import TeamActivities from "@/components/music/TeamActivities.vue";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
@@ -300,7 +301,9 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
     <div v-else class="mx-auto grid max-w-5xl grid-cols-1 gap-4 p-4 pb-24 md:gap-5 md:p-6 lg:max-w-7xl lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6 lg:pb-10">
       <!-- Hero -->
       <section class="lg:col-start-1 lg:row-start-1 relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#A91038] via-[#8a0d2e] to-[#3b0716] p-4 text-white shadow-lg shadow-rose-900/20 md:p-6">
-        <div class="pointer-events-none absolute -right-14 -top-14 h-44 w-44 rounded-full bg-white/10" />
+        <StageLights :service="next?.service || 'Morning'">
+          <div class="absolute -right-14 -top-14 h-44 w-44 rounded-full bg-white/10" />
+        </StageLights>
         <div class="relative">
           <div class="flex items-center justify-between gap-2">
             <p class="text-sm font-medium text-rose-100">Hi {{ firstName }},</p>

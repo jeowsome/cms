@@ -21,6 +21,7 @@ import { useSessionStore } from "@/stores/session";
 import { setYearPublished } from "@/utils/publishYear";
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from "reka-ui";
 import { useEventListener } from "@vueuse/core";
+import SunLights from "@/components/SunLights.vue";
 import {
   MONTHS, REPLACES, WEEKDAYS, byDay, deptColor, deptShort, fmtDate, fmtRange, fmtRuns, fmtTime,
   monthGrid, parseIso, servicesOn, todayIso,
@@ -321,6 +322,7 @@ function openMonth(m) {
   <div ref="root" :class="publicView ? 'min-h-screen bg-slate-50 h-screen overflow-y-auto' : ''">
     <!-- Public header -->
     <header v-if="publicView" class="relative overflow-hidden bg-gradient-to-br from-emerald-900 to-emerald-950 text-white">
+      <SunLights />
       <div class="relative max-w-6xl mx-auto px-4 py-5 flex items-center gap-3">
         <img :src="LOGO" alt="" class="w-11 h-11 rounded-full ring-4 ring-white/10" />
         <div>
