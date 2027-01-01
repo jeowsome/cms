@@ -404,3 +404,96 @@ class TestMusicPlans(FrappeTestCase):
 		self.assertEqual(run("2098-01-31"), [])  # once a month
 		self.assertEqual(ms.get_settings_dict(), {**before, "last_drafted": "February-2098"})
 		self.assertEqual(run("2098-02-28"), [("March", 2098)])
+
+	# ---- extra duties follow the slot
+
+	def give(self, svc, **duties):
+		"""Extra duties for the evening/morning lineup: give("Evening", Laptop=BOTH)."""
+		frappe.set_user("Administrator")
+		doc = ms._ensure_schedule(MONTH, YEAR)
+		for duty, user in duties.items():
+			doc.append("assignments", {
+				"sunday_date": DAY, "service_time": svc, "ministry": "Music Team", "music_role": duty,
+				"member": self.members[user], "member_name": user, "slot_no": 1, "confirmed": 1,
+			})
+		doc.save(ignore_permissions=True)
+
+	def holder(self, duty, svc="Evening"):
+		return frappe.db.get_value("Ministry Schedule Assignment", {
+			"sunday_date": DAY, "service_time": svc, "music_role": duty}, ["member", "confirmed"])
+
+	def titles_for(self, user):
+		return frappe.get_all("Music Team Alert", filters={"user": user}, pluck="title")
+
+	def swap(self, role, giver, taker, svc="Evening"):
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc({
+			"doctype": "Music Swap Request", "schedule": ms._ensure_schedule(MONTH, YEAR).name, "sunday_date": DAY, "service_time": svc,
+			"music_role": role, "from_member": self.members[giver], "to_member": self.members[taker], "status": "pending",
+			"from_member_name": giver, "to_member_name": taker,
+		}).insert(ignore_permissions=True)
+		frappe.set_user(taker)
+		music_team.respond_swap(doc.name, "accept")
+
+	def test_a_swap_hands_on_the_extra_duty(self):
+		self.give("Evening", Laptop=BOTH, Devotion=PM)
+		self.swap("Back Up Singer", BOTH, AM)
+		self.assertEqual(self.holder("Laptop"), (self.members[AM], 1))  # taking the swap was the yes
+		self.assertEqual(self.holder("Back Up Singer"), (self.members[AM], 1))
+		self.assertEqual(self.holder("Devotion"), (self.members[PM], 1))  # untouched
+		self.assertTrue(any("You also have Laptop" in t for t in self.titles_for(AM)))
+
+	def test_a_duty_nobody_can_take_is_open_and_the_leaders_know(self):
+		self.give("Evening", Laptop=BOTH)
+		with patch.object(ms, "alert_leaders") as told:
+			frappe.set_user("Administrator")
+			ms.assign_slot(DAY, "Evening", "Back Up Singer", None)
+		self.assertIsNone(self.holder("Laptop"))
+		self.assertIn("Open slot: Laptop", told.call_args.args[1])
+
+	def test_a_replacement_takes_only_what_their_role_allows(self):
+		self.give("Morning", Devotion=BOTH)
+		frappe.set_user("Administrator")
+		ms.assign_slot(DAY, "Morning", "Keyboard", self.members[PM])
+		self.assertEqual(self.holder("Devotion", "Morning"), (self.members[PM], 0))
+		doc = ms._ensure_schedule(MONTH, YEAR)
+		row = next(r for r in doc.assignments if r.music_role == "Devotion")
+		row.music_role = "Laptop"  # as if a keyboardist had been allowed the laptop
+		row.member = self.members[BOTH]
+		with patch.object(ms, "alert"):
+			ms.pass_on_extras(doc, ms.getdate(DAY), "Morning", heir=self.members[PM])
+		self.assertFalse([r for r in doc.assignments if r.music_role == "Laptop"])
+
+	def test_every_service_needs_its_extra_duties(self):
+		frappe.set_user("Administrator")
+		out = ms.save_rotation_settings(frappe.as_json({"roles": {"Morning": ["Keyboard"], "Evening": ["Keyboard"]}}))
+		for svc in ("Morning", "Evening"):
+			self.assertEqual(set(out["roles"][svc]), {"Keyboard", "Laptop", "Devotion"})
+			self.assertEqual(out["counts"][svc]["Laptop"], 1)
+
+	def test_a_duty_goes_to_someone_else_in_the_lineup(self):
+		self.give("Evening", Devotion=BOTH)
+		frappe.set_user("Administrator")
+		ms.assign_slot(DAY, "Evening", "Back Up Singer", None)
+		member, confirmed = self.holder("Devotion")
+		self.assertNotEqual(member, self.members[BOTH])
+		self.assertEqual(confirmed, 0)
+
+	def test_publishing_asks_first_while_a_duty_is_open(self):
+		frappe.set_user("Administrator")
+		with patch.object(ms, "_enqueue_lineup_emails"):
+			asked = ms.publish_month(MONTH, YEAR)
+			self.assertFalse(asked["ok"])
+			self.assertTrue(any(x.startswith("Laptop") for x in asked["open_duties"]))
+			self.assertTrue(ms.publish_month(MONTH, YEAR, allow_open=1)["ok"])
+
+	def test_a_swap_request_says_which_duties_come_along(self):
+		self.give("Evening", Laptop=BOTH)
+		frappe.set_user(BOTH)
+		with patch.object(frappe, "sendmail"):
+			music_team.request_swap(DAY, "Evening", "Back Up Singer", self.members[BOTH], self.members[AM])
+		frappe.set_user(AM)
+		asked = music_team.list_swap_requests(direction="received", status="pending")
+		self.assertEqual([r["comes_with"] for r in asked], [["Laptop"]])
+		alert = frappe.get_all("Music Team Alert", filters={"user": AM, "alert_type": "swap"}, pluck="detail")
+		self.assertTrue(any("comes with Laptop" in d for d in alert))

@@ -167,6 +167,10 @@ def get_settings_dict():
 	for svc, rows in (("Morning", s.morning_roles), ("Evening", s.evening_roles)):
 		got = {r.music_role: max(1, cint(r.get("slots")) or 1) for r in rows or [] if r.music_role in roles}
 		counts[svc] = got or {r: DEFAULT_COUNTS.get(r, 1) for r in defaults}
+		# Every service needs its extra duties; a template can't leave them out.
+		for duty in EXTRA_DUTIES:
+			if duty in roles:
+				counts[svc].setdefault(duty, 1)
 	morning, evening = list(counts["Morning"]), list(counts["Evening"])
 	times = dict(frappe.get_all("Worship Service", fields=["service_name", "start_time"], as_list=True))
 	return {
@@ -636,9 +640,11 @@ def slot_keys(settings, svc, present=()):
 	return [k for k in keys if not is_extra(k[0])] + [k for k in keys if is_extra(k[0])]
 
 
-def clean_extra_duties(doc, d, svc):
-	"""Drop extra duties (Devotion, Laptop) held by someone who is no longer in
-	that service's lineup in a role that allows it. Returns the members dropped."""
+def clean_extra_duties(doc, d, svc, heir=None, anyone=False):
+	"""Take extra duties (Devotion, Laptop) off anyone who is no longer in that
+	service's lineup in a role that allows it. `heir`, whoever took their slot,
+	gets the duty if their role allows it; with `anyone`, else someone in the lineup
+	who may, fewest extra duties first. Returns [(member, duty, new member or None)]."""
 	rows = [r for r in doc.assignments or [] if str(r.sunday_date) == str(d) and _svc(r.service_time) == svc and r.music_role]
 	lineup = {}
 	for r in rows:
@@ -647,8 +653,15 @@ def clean_extra_duties(doc, d, svc):
 	dropped = []
 	for r in rows:
 		if is_extra(r.music_role) and r.member and not may_take_extra(r.music_role, lineup.get(r.member, [])):
-			dropped.append((r.member, r.music_role))
-			doc.remove(r)
+			extras = lambda m: [o.music_role for o in rows if o is not r and o.member == m and is_extra(o.music_role)]  # noqa: E731
+			able = [m for m in lineup if may_take_extra(r.music_role, lineup[m]) and r.music_role not in extras(m)]
+			new = heir if heir in able else min(able, key=lambda m: len(extras(m)), default=None) if anyone else None
+			dropped.append((r.member, r.music_role, new))
+			if new:
+				r.update({"member": new, "member_name": _full_name(new), "confirmed": 0, "confirmed_on": None,
+				          "auto_filled_from": None, "auto_filled_from_name": None})
+			else:
+				doc.remove(r)
 	return dropped
 
 
@@ -1036,11 +1049,41 @@ def get_board(month, year):
 	}
 
 
-def _drop_extras(doc, d, svc):
-	"""Clean extra duties after a lineup change and tell whoever lost one."""
-	for member, duty in clean_extra_duties(doc, d, svc):
-		alert_members([member], f"{duty} on {_fmt_date(d)} {svc} was taken off you",
-		              "You're no longer in that lineup, so the duty went back to the leaders.", "assignment", "/music/me")
+def duties_with_slot(member, d, svc, role):
+	"""Extra duties that go along when `member` hands their `role` slot to someone."""
+	if is_extra(role):
+		return []
+	held = frappe.get_all("Ministry Schedule Assignment", filters={
+		"sunday_date": getdate(d), "service_time": _svc(svc), "member": member, "music_role": ["in", list(EXTRA_DUTIES)]},
+		pluck="music_role", order_by="music_role")
+	return [duty for duty in held if may_take_extra(duty, [role])]
+
+
+def pass_on_extras(doc, d, svc, heir=None, accepted=False):
+	"""After a lineup change: hand extra duties on (see clean_extra_duties) and, once
+	the month is published, tell those concerned. With `accepted`, the heir already
+	said yes (a swap), so what they get is accepted too. Returns whether anything
+	changed; the caller saves `doc`."""
+	changes = clean_extra_duties(doc, d, svc, heir, anyone=bool(get_settings_dict()["auto_fill_on_decline"]))
+	if accepted:
+		got = {duty for _m, duty, new in changes if new == heir}
+		for r in doc.assignments:
+			if r.member == heir and r.music_role in got and str(r.sunday_date) == str(d) and _svc(r.service_time) == svc:
+				r.update({"confirmed": 1, "confirmed_on": now_datetime()})
+	if doc.status == "Published":
+		for member, duty, new in changes:
+			label = f"{duty} · {_fmt_date(d)} {svc}"
+			alert_members([member], f"{duty} on {_fmt_date(d)} {svc} was taken off you",
+			              f"You're no longer in that lineup, so {f'{_full_name(new)} has it now' if new else 'the duty went back to the leaders'}.",
+			              "assignment", "/music/me")
+			if new:
+				alert_members([new], f"You also have {label}",
+				              f"{_full_name(member)} had it and is no longer in that lineup."
+				              + (" It came with the swap you accepted." if accepted and new == heir else " Open My Schedule to accept."),
+				              "assignment", "/music/me")
+			else:
+				alert_leaders(d, f"Open slot: {label}", f"{_full_name(member)} had it and left the lineup. Assign someone.", "open_slot")
+	return bool(changes)
 
 
 @frappe.whitelist()
@@ -1080,7 +1123,7 @@ def assign_slot(sunday_date, service_time, music_role, member=None, slot_no=1):
 	if not member:
 		if row:
 			doc.remove(row)
-			_drop_extras(doc, d, svc)
+			pass_on_extras(doc, d, svc)
 			doc.save(ignore_permissions=True)
 	else:
 		if previous == member:
@@ -1112,7 +1155,7 @@ def assign_slot(sunday_date, service_time, music_role, member=None, slot_no=1):
 		else:
 			doc.append("assignments", {"sunday_date": str(d), "ministry": MUSIC_MINISTRY, "service_time": svc,
 			                           "music_role": music_role, **vals})
-		_drop_extras(doc, d, svc)
+		pass_on_extras(doc, d, svc, heir=member)
 		doc.save(ignore_permissions=True)
 		# Assigning someone resolves one open decline on that role.
 		for dn in frappe.get_all("Schedule Decline", filters={"sunday_date": d, "service_time": svc, "music_role": music_role, "status": "open"}, pluck="name", limit=1):
@@ -1195,14 +1238,31 @@ def auto_assign(month, year, sunday_date=None, service_time=None):
 	return {"ok": True, "filled": len(fills), "fills": fills}
 
 
+def open_duties(doc):
+	"""Extra duties nobody has yet on upcoming Sundays: ["Devotion · Sun, Jan 10 Morning", ...]."""
+	settings = get_settings_dict()
+	out = []
+	for d in _sundays(int(doc.year), _month_num(doc.month)):
+		for svc in SERVICES if d >= getdate() else ():
+			for role, n in slot_keys(settings, svc):
+				row = _find_row(doc, d, svc, role, n) if is_extra(role) else None
+				if is_extra(role) and not (row and row.member):
+					out.append(f"{slot_label(role, n, settings, svc)} · {_fmt_date(d)} {svc}")
+	return out
+
+
 @frappe.whitelist()
-def publish_month(month, year):
-	"""Publish a month's lineup and tell everyone on it."""
+def publish_month(month, year, allow_open=0):
+	"""Publish a month's lineup and tell everyone on it. While a Laptop or Devotion
+	has nobody, it returns those as `open_duties` instead, unless `allow_open`."""
 	perms.require_music_leader()
 	year = int(year)
 	doc = _ensure_schedule(month, year)
 	if not any(r.music_role and r.member for r in doc.assignments or []):
 		frappe.throw("Nothing to publish yet — assign or auto-fill the lineup first.")
+	missing = [] if cint(allow_open) else open_duties(doc)
+	if missing:
+		return {"ok": False, "open_duties": missing}
 	doc.status = "Published"
 	doc.published_on = now_datetime()
 	doc.save(ignore_permissions=True)
@@ -1332,13 +1392,13 @@ def unpublish_month(month, year):
 
 
 @frappe.whitelist()
-def generate_month(month, year, publish=0):
+def generate_month(month, year, publish=0, allow_open=0):
 	"""Draft a month: create the schedule, auto-assign every empty slot, optionally publish."""
 	perms.require_music_leader()
 	doc, fills = _auto_assign(month, int(year))
 	out = {"ok": True, "filled": len(fills), "schedule": doc.name}
 	if cint(publish):
-		out.update(publish_month(month, year))
+		out.update(publish_month(month, year, allow_open))
 	_emit("assignment_set", {"auto": True, "month": month, "year": year})
 	return out
 
@@ -1430,7 +1490,7 @@ def decline_slot(row_name, reason=""):
 	if cand and target:
 		target.update({"member": cand["member"], "member_name": cand["full_name"], "confirmed": 0, "confirmed_on": None,
 		               "auto_filled_from": row.member, "auto_filled_from_name": who})
-		clean_extra_duties(doc, d, svc)
+		pass_on_extras(doc, d, svc, heir=cand["member"])
 		doc.save(ignore_permissions=True)
 		frappe.db.set_value("Schedule Decline", dec.name, "status", "filled")
 		alert_members([cand["member"]], f"You're filling in: {label}",
@@ -1443,7 +1503,7 @@ def decline_slot(row_name, reason=""):
 	else:
 		if target:
 			doc.remove(target)
-			clean_extra_duties(doc, d, svc)
+			pass_on_extras(doc, d, svc)
 			doc.save(ignore_permissions=True)
 		alert_leaders(d, f"Open slot: {label}", f"{who} declined{': ' + reason if reason else ''}. Nobody free was found — assign someone.", "open_slot")
 		result = {"ok": True, "filled_by": None}

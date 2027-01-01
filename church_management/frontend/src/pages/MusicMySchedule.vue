@@ -246,7 +246,7 @@ function accepted(list) {
 async function respondSwap(r, response) {
   try {
     await call("church_management.api.music_team.respond_swap", { name: r.name, response });
-    toast(response === "accept" ? { title: "Swap accepted", body: "The slot is yours now." } : { title: "Swap declined", tone: "info" });
+    toast(response === "accept" ? { title: "Swap accepted", body: "The slot is yours and marked as accepted." } : { title: "Swap declined", tone: "info" });
     load();
   } catch (e) {
     toastError(e);
@@ -359,6 +359,7 @@ const restTone = computed(() => (stats.value.needs_rest ? "amber" : "emerald"));
           <div class="min-w-0 flex-1">
             <p class="text-sm font-semibold text-stone-900">{{ r.from_member_name }} asks you to take their slot</p>
             <p class="text-[13px] text-stone-600">{{ r.music_role }} · {{ fmtDate(r.sunday_date) }} {{ r.service_time }}<template v-if="r.reason"> · “{{ r.reason }}”</template></p>
+            <p v-if="r.comes_with?.length" class="text-[13px] font-semibold text-sky-800">Comes with {{ r.comes_with.join(" and ") }}</p>
           </div>
           <div class="flex gap-2">
             <button class="rounded-xl bg-sky-700 px-4 py-2 text-sm font-bold text-white hover:bg-sky-800" @click="respondSwap(r, 'accept')">Take it</button>

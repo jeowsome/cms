@@ -170,7 +170,12 @@ async function autoFill(svc) {
 async function publish() {
   busy.publish = true;
   try {
-    const r = await call(API + "publish_month", { month: month.value, year: year.value });
+    const args = { month: month.value, year: year.value };
+    let r = await call(API + "publish_month", args);
+    if (r.open_duties?.length) {
+      if (!confirm(`Still nobody on:\n\n${r.open_duties.join("\n")}\n\nPublish anyway?`)) return;
+      r = await call(API + "publish_month", { ...args, allow_open: 1 });
+    }
     toast({ title: `${month.value} published`, body: `${r.notified} member${r.notified === 1 ? "" : "s"} notified.` });
     await load();
   } catch (e) {

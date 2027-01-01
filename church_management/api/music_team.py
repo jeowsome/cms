@@ -1208,6 +1208,11 @@ def request_swap(sunday_date, service_time, music_role, from_member, to_member, 
 	doc.insert(ignore_permissions=True)
 	frappe.db.commit()
 
+	from church_management.api import music_schedule as ms
+
+	# Extra duties move with the slot, so the person asked should know before saying yes.
+	duties = " and ".join(ms.duties_with_slot(from_member, sunday_date, svc, music_role))
+
 	# Notify the receiving member (best-effort email)
 	to_email = frappe.db.get_value("Church Member", to_member, "email_address")
 	if to_email:
@@ -1218,7 +1223,8 @@ def request_swap(sunday_date, service_time, music_role, from_member, to_member, 
 				message=(
 					f"<p>{doc.from_member_name} would like to swap their <b>{music_role}</b> slot "
 					f"on {sunday_date} ({svc}) with you.</p>"
-					f"<p><b>Reason:</b> {doc.reason or '(none given)'}</p>"
+					+ (f"<p><b>Comes with:</b> {duties}</p>" if duties else "")
+					+ f"<p><b>Reason:</b> {doc.reason or '(none given)'}</p>"
 					f"<p>Open the Music Team app to accept or decline.</p>"
 				),
 				now=True,
@@ -1226,10 +1232,8 @@ def request_swap(sunday_date, service_time, music_role, from_member, to_member, 
 		except Exception:
 			frappe.log_error(frappe.get_traceback(), "Music swap request email failed")
 
-	from church_management.api import music_schedule as ms
-
 	ms.alert_members([to_member], f"{doc.from_member_name} asks you to take {music_role}",
-	                 f"{ms._fmt_date(sunday_date)} {svc}{' · ' + doc.reason if doc.reason else ''}", "swap", "/music/me")
+	                 f"{ms._fmt_date(sunday_date)} {svc}{' · comes with ' + duties if duties else ''}{' · ' + doc.reason if doc.reason else ''}", "swap", "/music/me")
 	_emit("swap_requested", {
 		"name": doc.name, "sunday_date": str(sunday_date), "service_time": svc,
 		"music_role": music_role, "from_member": from_member, "to_member": to_member,
@@ -1277,19 +1281,19 @@ def respond_swap(name, response):
 		"name",
 	)
 	if row:
-		# Update the assignment in-place, reset confirmed flag for the new owner.
+		# Taking the swap is a yes, so the slot is theirs and accepted.
 		frappe.db.set_value("Ministry Schedule Assignment", row, {
 			"member": doc.to_member,
 			"member_name": doc.to_member_name or _full_name(doc.to_member),
-			"confirmed": 0,
-			"confirmed_on": None,
+			"confirmed": 1,
+			"confirmed_on": now_datetime(),
 		})
-		# Whoever left the lineup loses any extra duty (Devotion, Laptop) there.
+		# An extra duty (Devotion, Laptop) goes to whoever took the slot, if their role allows it.
 		from church_management.api import music_schedule as ms
 
 		parent = frappe.db.get_value("Ministry Schedule Assignment", row, "parent")
 		sched = frappe.get_doc("Ministry Schedule", parent)
-		if ms.clean_extra_duties(sched, doc.sunday_date, doc.service_time):
+		if ms.pass_on_extras(sched, ms.getdate(doc.sunday_date), doc.service_time, heir=doc.to_member, accepted=True):
 			sched.save(ignore_permissions=True)
 	doc.status = "applied"
 	doc.save(ignore_permissions=True)
@@ -1391,6 +1395,11 @@ def list_swap_requests(member=None, status=None, direction=None, limit=50):
 		r["sunday_date"] = str(r["sunday_date"]) if r.get("sunday_date") else None
 		r["requested_on"] = str(r["requested_on"]) if r.get("requested_on") else None
 		r["responded_on"] = str(r["responded_on"]) if r.get("responded_on") else None
+	from church_management.api import music_schedule as ms
+
+	for r in rows:
+		if r["status"] == "pending":  # what else they'd be taking on
+			r["comes_with"] = ms.duties_with_slot(r["from_member"], r["sunday_date"], r["service_time"], r["music_role"])
 	return rows
 
 

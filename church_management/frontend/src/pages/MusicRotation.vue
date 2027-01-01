@@ -61,7 +61,10 @@ function setCount(svc, role, delta) {
   c[role] = Math.max(1, Math.min(4, (c[role] || 1) + delta));
   touch();
 }
-const slotTotal = (svc) => s.value.roles[svc].reduce((n, r) => n + (s.value.counts[svc][r] || 1), 0);
+// Every service needs these, so they can't be switched off. They go to people
+// already in the lineup, so they add nobody.
+const EXTRA = ["Devotion", "Laptop"];
+const slotTotal = (svc) => s.value.roles[svc].filter((r) => !EXTRA.includes(r)).reduce((n, r) => n + (s.value.counts[svc][r] || 1), 0);
 
 async function save() {
   saving.value = true;
@@ -95,7 +98,14 @@ async function generate(publish) {
   try {
     if (dirty.value) await save();
     const nm = s.value.next_month;
-    const r = await call(API + "generate_month", { month: nm.month, year: nm.year, publish: publish ? 1 : 0 });
+    const args = { month: nm.month, year: nm.year, publish: publish ? 1 : 0 };
+    let r = await call(API + "generate_month", args);
+    if (r.open_duties?.length) {
+      const filled = r.filled;
+      if (!confirm(`Still nobody on:\n\n${r.open_duties.join("\n")}\n\nPublish anyway?`)) return await load();
+      r = await call(API + "generate_month", { ...args, allow_open: 1 });
+      r.filled += filled;
+    }
     toast(publish
       ? { title: `${nm.month} rotation published`, body: `Filled ${r.filled} slots · ${r.notified || 0} members notified.` }
       : { title: `${nm.month} drafted`, body: `Auto-assign filled ${r.filled} slots. Review it before publishing.`, action: { label: "Review", run: () => router.push("/music/lineup") } });
@@ -184,6 +194,8 @@ const practiceTimeInput = computed({
                 class="rounded-full px-3.5 py-2 text-sm font-semibold ring-1 transition"
                 :class="s.roles[svc].includes(r) ? 'bg-rose-700 text-white ring-rose-700 shadow-sm' : 'bg-white text-stone-500 ring-stone-200 hover:ring-stone-300 hover:text-stone-800'"
                 :aria-pressed="s.roles[svc].includes(r)"
+                :disabled="EXTRA.includes(r) && s.roles[svc].includes(r)"
+                :title="EXTRA.includes(r) ? 'Every service needs this' : undefined"
                 @click="toggleRole(svc, r)"
               >{{ r }}</button>
             </div>
@@ -191,8 +203,8 @@ const practiceTimeInput = computed({
               <div v-for="r in s.roles[svc]" :key="r" class="flex items-center justify-between gap-3 px-3 py-2">
                 <span class="min-w-0">
                   <span class="block text-sm font-semibold text-stone-800">{{ r }}</span>
-                  <span v-if="r === 'Devotion'" class="block text-[11px] text-stone-500">Extra duty for someone already in the lineup</span>
-                  <span v-else-if="r === 'Laptop'" class="block text-[11px] text-stone-500">Extra duty for a backup singer in the lineup</span>
+                  <span v-if="r === 'Devotion'" class="block text-[11px] text-stone-500">Required · goes to someone already in the lineup</span>
+                  <span v-else-if="r === 'Laptop'" class="block text-[11px] text-stone-500">Required · goes to a backup singer in the lineup</span>
                 </span>
                 <div class="flex items-center rounded-xl bg-white p-0.5 ring-1 ring-stone-200">
                   <button class="h-7 w-7 rounded-lg font-bold text-stone-600 hover:bg-stone-100 disabled:opacity-30" :disabled="(s.counts[svc][r] || 1) <= 1" :aria-label="`Fewer ${r}`" @click="setCount(svc, r, -1)">−</button>
