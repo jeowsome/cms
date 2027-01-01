@@ -213,3 +213,41 @@ def reply_activity(activity, reply=""):
 		doc.save(ignore_permissions=True)
 	ms._emit("activity_reply", {"activity": activity})
 	return {"ok": True}
+
+
+def remind_activities(today=None):
+	"""Remind members of the team's confirmed activities, in the app and on
+	their phone: in the week before, whoever hasn't answered is asked once if
+	they're going; the day before, everyone except those not going is told.
+
+	Run once a day by the server's cron (the site's scheduler is off):
+	bench --site <site> execute church_management.api.music_lineups.remind_activities
+	Nobody gets the same reminder twice, so running it again is harmless."""
+	today = getdate(today)
+	sent = {"week": 0, "tomorrow": 0}
+	for a in _activities():
+		days = (a.start_date - today).days
+		if a.status != "Confirmed" or not 1 <= days <= 7:
+			continue
+		answers = dict(frappe.get_all(
+			"Music Activity Reply", filters={"activity": a.name, "for_date": a.start_date},
+			fields=["member", "reply"], as_list=True,
+		))
+		on = ms._fmt_date(a.start_date)
+		where = " · ".join(x for x in (
+			frappe.utils.format_time(a.start_time, "h:mm a") if a.start_time else "", a.location_details or a.venue or "",
+		) if x)
+		stage, title = ("tomorrow", f"Tomorrow, {on}: {a.title}") if days == 1 else ("week", f"{a.title} on {on}")
+		told = set(frappe.get_all("Music Team Alert", filters={"alert_type": "activity", "title": title[:140]}, pluck="user"))
+		asked, going = set(), set()
+		for m in ms._roster():
+			reply = answers.get(m["name"])
+			if not m["has_account"] or reply == "Not going" or (reply and stage == "week"):
+				continue
+			(going if reply else asked).add(ms._member_user(m["name"]))
+		for users, line in ((asked, "Are you going? Tap to answer."), (going, "You said you're going.")):
+			users -= told | {None}
+			if users:
+				ms.alert(users, title, ". ".join(x for x in (where, line) if x), "activity", "/music/me")
+				sent[stage] += len(users)
+	return sent

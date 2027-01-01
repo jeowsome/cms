@@ -320,3 +320,87 @@ class TestMusicPlans(FrappeTestCase):
 		frappe.set_user("Administrator")
 		frappe.delete_doc("Church Activity", doc.name)
 		self.assertFalse(frappe.db.exists("Music Activity Reply", {"activity": doc.name}))
+
+	# ---- reminders
+
+	def reminders(self, user):
+		return frappe.get_all("Music Team Alert", filters={"user": user, "alert_type": "activity"},
+		                      fields=["title", "detail"], order_by="creation asc")
+
+	def test_reminders_before_an_activity(self):
+		for m in self.members.values():  # a role puts them on the team's list
+			d = frappe.get_doc("Church Member", m)
+			ms._set_roles(d, ["Keyboard"], "Keyboard")
+			d.flags.ignore_mandatory = True
+			d.save(ignore_permissions=True)
+		doc = self.activity(location_details="Church", start_time="09:00:00", end_time="11:00:00")
+		self.answer(AM, doc, "Going")
+		frappe.set_user("Administrator")
+		lineups.remind_activities("2099-03-20")  # 8 days before: too early
+		self.assertEqual(self.reminders(PM), [])
+		for day in ("2099-03-21", "2099-03-21", "2099-03-24"):  # once, however often it runs
+			lineups.remind_activities(day)
+		self.assertEqual(self.reminders(AM), [])  # has answered
+		week = self.reminders(PM)
+		self.assertEqual(len(week), 1)
+		self.assertIn("_Test Fellowship on", week[0].title)
+		self.assertIn("Church. Are you going?", week[0].detail)
+		self.answer(PM, doc, "Not going")
+		frappe.set_user("Administrator")
+		lineups.remind_activities("2099-03-27")
+		lineups.remind_activities("2099-03-27")
+		self.assertEqual(len(self.reminders(PM)), 1)  # not going: left alone
+		self.assertEqual(len(self.reminders(BOTH)), 2)
+		mine = self.reminders(AM)
+		self.assertEqual(len(mine), 1)
+		self.assertIn("Tomorrow", mine[0].title)
+		self.assertIn("You said you're going", mine[0].detail)
+		lineups.remind_activities("2099-03-28")  # the day itself: nothing more
+		self.assertEqual(len(self.reminders(BOTH)), 2)
+
+	def test_no_reminders_for_tentative_activities(self):
+		doc = self.activity(status="Proposed")
+		self.assertEqual(lineups.remind_activities("2099-03-27"), {"week": 0, "tomorrow": 0})
+		frappe.db.set_value("Church Activity", doc.name, "status", "Confirmed")
+		self.assertGreater(lineups.remind_activities("2099-03-27")["tomorrow"], 0)
+
+	# ---- how often songs are sung
+
+	def test_song_plays_count_services_up_to_today(self):
+		from church_management.api import song_plays
+
+		a, b, c = self.songs
+		today = frappe.utils.getdate()
+		for days, svc, names in ((-14, "Morning", (a, b)), (-7, "Morning", (a, a)), (-7, "Evening", (a,)), (7, "Morning", (b,)), (14, "Morning", (b,))):
+			frappe.get_doc({
+				"doctype": "Worship Setlist", "service_date": frappe.utils.add_days(today, days - 365 * 20), "service_time": svc,
+				"items": [{"song": n} for n in names],
+			}).insert(ignore_permissions=True)
+		frappe.set_user(BOTH)
+		with patch.object(song_plays, "getdate", side_effect=lambda d=None: frappe.utils.getdate(d) if d else frappe.utils.add_days(today, -365 * 20)):
+			got = song_plays.get_plays()["songs"]
+		day = lambda n: str(frappe.utils.add_days(today, n - 365 * 20))
+		self.assertEqual((got[a]["times"], got[a]["last"], got[a]["next"]), (3, day(-7), None))  # twice in one service counts once
+		self.assertEqual((got[b]["times"], got[b]["last"], got[b]["next"]), (1, day(-14), day(7)))
+		self.assertEqual((got[c]["times"], got[c]["last"], got[c]["next"]), (0, None, None))
+
+	# ---- next month's automatic draft
+
+	def test_automatic_draft_keeps_running_every_month(self):
+		frappe.db.delete("Singles", {"doctype": "Music Team Settings"})  # nobody has saved the settings yet
+		frappe.clear_document_cache("Music Team Settings")
+		before = ms.get_settings_dict()
+		self.assertTrue(before["auto_draft"] and before["auto_fill_on_decline"])
+		real = ms.getdate
+
+		def run(day):
+			with patch.object(ms, "getdate", side_effect=lambda d=None: real(d or day)), \
+					patch.object(ms, "_auto_assign", return_value=(None, [])) as assign:
+				ms.daily_rotation_job()
+			return [c.args for c in assign.call_args_list]
+
+		self.assertEqual(run("2098-01-30"), [])  # not release day yet
+		self.assertEqual(run("2098-01-31"), [("February", 2098)])
+		self.assertEqual(run("2098-01-31"), [])  # once a month
+		self.assertEqual(ms.get_settings_dict(), {**before, "last_drafted": "February-2098"})
+		self.assertEqual(run("2098-02-28"), [("March", 2098)])

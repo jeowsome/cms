@@ -2018,7 +2018,19 @@ def set_music_role(member, role, enabled):
 # ---------------------------------------------------------------------------
 
 
+def _mark_drafted(key):
+	"""Remember the month drafted. The whole record is saved, not just this field:
+	once anything is stored, switches nobody has saved yet would read as off."""
+	s = frappe.get_single("Music Team Settings")
+	# An unsaved Single fills an empty Time field with "now".
+	s.practice_time = frappe.db.get_single_value("Music Team Settings", "practice_time") or None
+	s.last_drafted = key
+	s.save(ignore_permissions=True)
+
+
 def daily_rotation_job():
+	"""Run once a day by the server's cron (the site's scheduler is off); a month
+	is drafted once, so running it again is harmless. Publishing stays manual."""
 	s = get_settings_dict()
 	if not s["auto_draft"]:
 		return
@@ -2028,11 +2040,11 @@ def daily_rotation_job():
 		return
 	st = _month_status(month, year)
 	if st["status"] == "Published":
-		frappe.db.set_single_value("Music Team Settings", "last_drafted", key)
+		_mark_drafted(key)
 		return
 	frappe.set_user("Administrator")
 	_doc, fills = _auto_assign(month, year)
-	frappe.db.set_single_value("Music Team Settings", "last_drafted", key)
-	alert(_leader_users(exclude_self=False), f"{month} rotation drafted",
+	_mark_drafted(key)
+	alert(_music_leader_users(), f"{month} rotation drafted",
 	      f"Auto-assign filled {len(fills)} slot{'s' if len(fills) != 1 else ''}. Review and publish it.", "rotation", "/music/lineup")
 	frappe.db.commit()
