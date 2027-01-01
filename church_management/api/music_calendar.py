@@ -14,8 +14,8 @@ import frappe
 from church_management.api import permissions as perms
 
 KEY = "music_calendar_events"
-# Made by frontend/src/utils/phoneCalendar.js
-EVENT_ID = re.compile(r"music-(practice-\d{4}-\d{2}-\d{2}|\d{4}-\d{2}-\d{2}-(morning|evening))")
+# Made by frontend/src/utils/phoneCalendar.js. A practice without "-evening" is the morning's.
+EVENT_ID = re.compile(r"music-(practice-\d{4}-\d{2}-\d{2}(-evening)?|\d{4}-\d{2}-\d{2}-(morning|evening))")
 START = "%Y-%m-%dT%H:%M:%SZ"
 MAX_EVENTS = 150
 

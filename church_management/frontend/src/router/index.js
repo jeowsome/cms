@@ -53,6 +53,7 @@ const routes = [
   { path: "/music", redirect: "/music/me" },
   // Member workspace
   { path: "/music/me", name: "MusicMySchedule", component: () => import("@/pages/MusicMySchedule.vue"), meta: { requiresAuth: true, requiresMusic: true } },
+  { path: "/music/services", name: "MusicServices", component: () => import("@/pages/MusicServices.vue"), meta: { requiresAuth: true, requiresMusic: true } },
   { path: "/music/availability", name: "MusicAvailability", component: () => import("@/pages/MusicAvailability.vue"), meta: { requiresAuth: true, requiresMusic: true } },
   { path: "/music/rhythm", name: "MusicRhythm", component: () => import("@/pages/MusicRhythm.vue"), meta: { requiresAuth: true, requiresMusic: true } },
   { path: "/music/profile", name: "MusicProfile", component: () => import("@/pages/MusicProfile.vue"), meta: { requiresAuth: true, requiresMusic: true } },

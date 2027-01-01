@@ -181,7 +181,7 @@ def _ensure_tags(tags):
 def delete_song(name):
 	perms.require_worship_leader()
 	used = frappe.db.sql(
-		"""select s.service_date from `tabWorship Setlist Item` i
+		"""select distinct s.service_date from `tabWorship Setlist Item` i
 		join `tabWorship Setlist` s on s.name = i.parent where i.song = %s
 		order by s.service_date desc""",
 		(name,), pluck=True,
@@ -378,15 +378,15 @@ def _attach_pdf(song, file_url):
 
 
 def setlists_for_dates(dates):
-	"""{iso date: setlist dict} for the given service dates (used by the
-	worship plan and the member schedule)."""
+	"""{(iso date, "Morning" | "Evening"): setlist dict} for the given service
+	dates. Each service has its own songs."""
 	dates = sorted({str(d) for d in dates if d})
 	if not dates:
 		return {}
 	lists = frappe.get_all(
 		"Worship Setlist",
 		filters={"service_date": ["in", dates]},
-		fields=["name", "service_date", "title", "share_enabled", "share_token"],
+		fields=["name", "service_date", "service_time", "title", "share_enabled", "share_token"],
 	)
 	if not lists:
 		return {}
@@ -403,30 +403,37 @@ def setlists_for_dates(dates):
 			"original_key": it.original_key or "", "language": it.language, "notes": it.notes or "",
 			"section": it.section or "",
 		})
-	leader = perms.is_music_leader()
 	return {
-		str(s.service_date): {
+		(str(s.service_date), s.service_time): {
 			"name": s.name,
+			"service_time": s.service_time,
 			"title": s.title or "",
 			"items": by_parent.get(s.name, []),
 			"share_enabled": s.share_enabled,
-			"share_url": _share_url("setlist", s.share_token) if (s.share_enabled and (leader or perms.leads_service(s.service_date))) else "",
+			"share_url": _share_url("setlist", s.share_token) if (s.share_enabled and perms.can_lead(s.service_date, s.service_time)) else "",
 		}
 		for s in lists
 	}
 
 
+def _setlist_name(service_date, service_time):
+	return frappe.db.get_value("Worship Setlist", {"service_date": service_date, "service_time": service_time})
+
+
 @frappe.whitelist()
-def save_setlist(service_date, items, title=None, notify=0):
-	"""Replace the songs of the setlist for `service_date` (creating it).
-	The worship leader of either service that day, or a Music Team Leader.
-	The lineup hears about it only when the leader saves with notify=1."""
+def save_setlist(service_date, items, title=None, notify=0, service_time=None):
+	"""Replace the songs of one service's setlist (creating it). Only that
+	service's worship leader, or a Music Team Leader. Its lineup hears about it
+	only when the leader saves with notify=1."""
+	from church_management.api import music_schedule as ms
+
 	service_date = str(getdate(service_date))
-	perms.require_lead_or_leader(service_date)
+	service_time = ms.service_to_plan(service_date, service_time)
 	items = _parse(items, [])
-	name = frappe.db.get_value("Worship Setlist", {"service_date": service_date})
+	name = _setlist_name(service_date, service_time)
 	doc = frappe.get_doc("Worship Setlist", name) if name else frappe.new_doc("Worship Setlist")
 	doc.service_date = service_date
+	doc.service_time = service_time
 	if title is not None:
 		doc.title = title
 	doc.set("items", [
@@ -440,35 +447,72 @@ def save_setlist(service_date, items, title=None, notify=0):
 		doc.save(ignore_permissions=True)
 	else:
 		doc.insert(ignore_permissions=True)
-	_emit("setlist_updated", {"sunday_date": service_date})
-	out = setlists_for_dates([service_date]).get(service_date)
-	# Tell that Sunday's lineup only when the leader chose "Save & notify".
-	# A second notify while the first alert is unread updates that alert.
-	notified = 0
-	if cint(notify):
-		from church_management.api import music_schedule as ms
-
-		titles = [f"{it['title']} ({it['song_key'] or it['original_key'] or '—'})" for it in (out or {}).get("items", [])]
-		notified = ms.alert_lineup(
-			service_date, f"Songs for {ms._fmt_date(service_date)}",
-			"; ".join(titles) if titles else "The setlist was cleared.", "songs", merge_minutes=120,
-		)
+	_emit("setlist_updated", {"sunday_date": service_date, "service_time": service_time})
+	out = setlists_for_dates([service_date]).get((service_date, service_time))
 	if out is not None:
-		out["notified"] = notified or 0
+		out["notified"] = 0
+	if cint(notify):
+		_tell_lineup(service_date, service_time, out)
+	return out
+
+
+def _tell_lineup(service_date, service_time, setlist):
+	"""Alert that service's lineup, only when the leader chose "Save & notify".
+	A second one while the first alert is unread updates that alert."""
+	from church_management.api import music_schedule as ms
+
+	titles = [f"{it['title']} ({it['song_key'] or it['original_key'] or '—'})" for it in (setlist or {}).get("items", [])]
+	n = ms.alert_lineup(
+		service_date, f"Songs for {ms._fmt_date(service_date)} ({service_time.lower()})",
+		"; ".join(titles) if titles else "The setlist was cleared.", "songs", merge_minutes=120, svc=service_time,
+	)
+	if setlist is not None:
+		setlist["notified"] = n or 0
+
+
+@frappe.whitelist(methods=["POST"])
+def reorder_setlist(service_date, service_time, songs, notify=0):
+	"""Put a service's songs in a new order (`songs`: song names, first to last).
+	Only the order changes: keys, sections and notes stay with their song. If the
+	list itself was changed meanwhile, nothing is saved."""
+	from church_management.api import music_schedule as ms
+
+	service_date = str(getdate(service_date))
+	service_time = ms.service_to_plan(service_date, service_time)
+	songs = _parse(songs, [])
+	name = _setlist_name(service_date, service_time)
+	doc = frappe.get_doc("Worship Setlist", name, for_update=True) if name else None
+	if not doc or sorted(songs) != sorted(it.song for it in doc.items):
+		frappe.throw(_("The songs were changed by someone else. Check the list and try again."))
+	left = list(doc.items)
+	ordered = []
+	for song in songs:
+		ordered.append(left.pop(next(i for i, it in enumerate(left) if it.song == song)))
+	for i, it in enumerate(ordered, 1):
+		it.idx = i
+	doc.items = ordered
+	doc.save(ignore_permissions=True)
+	_emit("setlist_updated", {"sunday_date": service_date, "service_time": service_time})
+	out = setlists_for_dates([service_date])[(service_date, service_time)]
+	out["notified"] = 0
+	if cint(notify):
+		_tell_lineup(service_date, service_time, out)
 	return out
 
 
 @frappe.whitelist()
-def set_setlist_share(service_date, enabled):
+def set_setlist_share(service_date, enabled, service_time=None):
+	from church_management.api import music_schedule as ms
+
 	service_date = str(getdate(service_date))
-	perms.require_lead_or_leader(service_date)
-	name = frappe.db.get_value("Worship Setlist", {"service_date": service_date})
+	service_time = ms.service_to_plan(service_date, service_time)
+	name = _setlist_name(service_date, service_time)
 	if not name:
 		frappe.throw(_("Add songs to this setlist first."))
 	doc = frappe.get_doc("Worship Setlist", name)
 	doc.share_enabled = 1 if frappe.utils.cint(enabled) else 0
 	doc.save(ignore_permissions=True)
-	return setlists_for_dates([service_date]).get(service_date)
+	return setlists_for_dates([service_date]).get((service_date, service_time))
 
 
 def _setlist_payload(doc):
@@ -480,6 +524,7 @@ def _setlist_payload(doc):
 	return {
 		"name": doc.name,
 		"service_date": str(doc.service_date),
+		"service_time": doc.service_time,
 		"title": doc.title or "",
 		"items": [
 			{

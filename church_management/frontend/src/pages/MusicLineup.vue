@@ -18,6 +18,7 @@ import InfoTip from "@/components/music/InfoTip.vue";
 import AssignSheet from "@/components/music/AssignSheet.vue";
 import SundaySheet from "@/components/music/SundaySheet.vue";
 import MusicAvatar from "@/components/MusicAvatar.vue";
+import TeamActivities from "@/components/music/TeamActivities.vue";
 
 const API = "church_management.api.music_schedule.";
 const session = useSessionStore();
@@ -120,7 +121,8 @@ function jumpTo(iso, instant = false) {
   area.scrollTo({ top, behavior: calm ? "auto" : "smooth" });
 }
 // A picked song opens in practice mode, at its place in that Sunday's set.
-const songLink = (day, i) => ({ path: `/music/setlist/${encodeURIComponent(day.info.setlist.name)}`, query: { i } });
+const songsOf = (svc) => svc.setlist?.items || [];
+const songLink = (svc, i) => ({ path: `/music/setlist/${encodeURIComponent(svc.setlist.name)}`, query: { i } });
 const rememberPlace = (day) => { resume = { month: month.value, year: year.value, date: day.date }; };
 let spy = null;
 const inView = new Set();
@@ -278,6 +280,15 @@ function attendanceSummary(day) {
     </div>
 
     <div v-else-if="board" class="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
+      <!-- Why this person sees the page: only leaders do -->
+      <p class="flex items-start gap-2.5 rounded-2xl bg-rose-50 px-4 py-3 text-sm leading-snug text-rose-900 ring-1 ring-rose-200">
+        <svg class="mt-px h-4 w-4 shrink-0 text-rose-700" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5L2.6 9.3l6.5-.9L12 2.5z" /></svg>
+        <span>
+          <b class="font-bold">You're seeing this page because you're {{ session.isAdmin ? "an administrator" : "assigned as a Music Team Leader" }}.</b>
+          Changes you make here affect the whole team's lineups.
+        </span>
+      </p>
+
       <!-- Month summary + actions -->
       <section class="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-stone-200/80 md:p-5">
         <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -339,6 +350,8 @@ function attendanceSummary(day) {
         </div>
       </section>
 
+      <TeamActivities />
+
       <!-- Open declines -->
       <section v-if="board.open_declines.length" class="rounded-3xl bg-amber-50 p-4 ring-1 ring-amber-200 md:p-5">
         <p class="flex items-center gap-2 text-sm font-bold text-amber-900">
@@ -383,7 +396,6 @@ function attendanceSummary(day) {
               <p v-if="!day.info.is_past" class="truncate text-[13px] text-stone-500">
                 {{ [day.info.theme, day.info.sermon_title].filter(Boolean).join(" · ") || "No theme yet" }}
               </p>
-              <p v-if="day.info.practice_datetime && !day.info.is_past" class="text-[13px] text-stone-500">Practice {{ fmtPractice(day.info.practice_datetime) }}<template v-if="day.info.practice_location"> · {{ day.info.practice_location }}</template></p>
             </div>
           </div>
           <button
@@ -392,33 +404,10 @@ function attendanceSummary(day) {
             :aria-expanded="!!openPast[day.date]"
             @click="openPast[day.date] = !openPast[day.date]"
           >{{ openPast[day.date] ? "Hide" : session.isLeader ? "Log attendance" : "Show lineup" }}</button>
-          <div v-else class="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-nowrap md:justify-end">
-            <div class="flex min-w-0 flex-1 flex-wrap gap-1 md:justify-end" :class="(day.info.setlist?.items || []).length ? 'basis-full sm:basis-0' : ''">
-              <RouterLink
-                v-for="(it, i) in (day.info.setlist?.items || []).slice(0, 5)" :key="it.song + i"
-                :to="songLink(day, i)"
-                class="inline-flex min-h-[36px] max-w-full items-center gap-1.5 rounded-full bg-stone-50 sm:max-w-[14rem] px-3 text-xs text-stone-700 ring-1 ring-stone-200 transition hover:bg-white hover:text-rose-800 hover:ring-rose-300 md:min-h-[30px]"
-                :title="`Open ${it.title}`"
-                @click="rememberPlace(day)"
-              ><span class="truncate">{{ it.title }}</span><b class="font-mono text-rose-800">{{ it.song_key || it.original_key }}</b></RouterLink>
-              <RouterLink
-                v-if="(day.info.setlist?.items || []).length > 5"
-                :to="songLink(day, 5)"
-                class="inline-flex min-h-[36px] items-center rounded-full px-2 text-xs font-bold text-rose-700 hover:underline md:min-h-[30px]"
-                @click="rememberPlace(day)"
-              >+{{ day.info.setlist.items.length - 5 }} more</RouterLink>
-              <span v-if="!(day.info.setlist?.items || []).length" class="text-xs text-stone-500">No songs yet</span>
-            </div>
-            <button
-              v-if="session.isLeader"
-              class="shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50"
-              @click="planning = { date: day.date, tab: 'songs' }"
-            >{{ (day.info.setlist?.items || []).length ? "Edit songs & practice" : "Plan songs" }}</button>
-          </div>
         </div>
 
         <div v-if="!day.info.is_past || openPast[day.date]" class="grid divide-y divide-stone-100 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-          <div v-for="svc in day.services" :key="svc.key" class="px-4 py-3 md:px-5 md:py-4">
+          <div v-for="svc in day.services" :key="svc.key" class="min-w-0 px-4 py-3 md:px-5 md:py-4">
             <div class="mb-1.5 flex min-h-[32px] items-center justify-between">
               <p class="flex items-baseline gap-2">
                 <span class="font-display text-base font-bold text-stone-900">{{ fmtTime(svc.time) }}</span>
@@ -433,6 +422,32 @@ function attendanceSummary(day) {
                 <span v-if="busy[svc.key]" class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-stone-200 border-t-stone-700" />
                 Auto-fill
               </button>
+            </div>
+
+            <!-- This service's own practice and songs -->
+            <div v-if="!svc.is_past" class="mb-2.5 rounded-2xl bg-stone-50 p-3 ring-1 ring-stone-100">
+              <div class="flex items-center justify-between gap-2">
+                <p class="min-w-0 text-[13px] text-stone-600">
+                  <template v-if="svc.practice_datetime">Practice {{ fmtPractice(svc.practice_datetime) }}<template v-if="svc.practice_location"> · {{ svc.practice_location }}</template></template>
+                  <template v-else>No practice set</template>
+                </p>
+                <button
+                  v-if="session.isLeader"
+                  class="min-h-[36px] shrink-0 rounded-xl bg-white px-3 text-xs font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50 md:min-h-[30px]"
+                  :aria-label="`${songsOf(svc).length ? 'Edit songs and practice' : 'Plan songs'}: ${svc.service}`"
+                  @click="planning = { date: day.date, tab: 'songs', service: svc.service }"
+                >{{ songsOf(svc).length ? "Edit songs & practice" : "Plan songs" }}</button>
+              </div>
+              <div class="mt-2 flex flex-wrap gap-1">
+                <RouterLink
+                  v-for="(it, i) in songsOf(svc)" :key="it.song + i"
+                  :to="songLink(svc, i)"
+                  class="inline-flex min-h-[36px] max-w-full items-center gap-1.5 rounded-full bg-white px-3 text-xs text-stone-700 ring-1 ring-stone-200 transition hover:text-rose-800 hover:ring-rose-300 md:min-h-[30px]"
+                  :title="`Open ${it.title}`"
+                  @click="rememberPlace(day)"
+                ><span class="truncate">{{ it.title }}</span><b class="font-mono text-rose-800">{{ it.song_key || it.original_key }}</b></RouterLink>
+                <span v-if="!songsOf(svc).length" class="text-xs text-stone-500">No songs yet</span>
+              </div>
             </div>
 
             <p v-if="statusFilter && !slotsOf(svc).length" class="py-2 text-[13px] text-stone-500">No {{ activeFilter.label }} slots</p>
@@ -490,6 +505,6 @@ function attendanceSummary(day) {
     </div>
 
     <AssignSheet v-if="assigning" :item="assigning" @close="assigning = null" @done="load()" />
-    <SundaySheet v-if="planning" :date="planning.date" :tab="planning.tab" @close="planning = null; load()" />
+    <SundaySheet v-if="planning" :date="planning.date" :tab="planning.tab" :service="planning.service" @close="planning = null; load()" />
   </div>
 </template>

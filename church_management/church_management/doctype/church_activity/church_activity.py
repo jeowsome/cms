@@ -50,6 +50,7 @@ class ChurchActivity(Document):
 		calendar_log.on_edit(self)
 
 	def on_trash(self):
+		frappe.db.delete("Music Activity Reply", {"activity": self.name})
 		calendar_log.on_delete(self)
 
 	def normalise_dates(self):

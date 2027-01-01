@@ -64,6 +64,42 @@ def _svc(value):
 	return "Evening" if (value or "").lower() in ("pm", "evening") else "Morning"
 
 
+# Each service has its own practice, notes and song notes. Both live on the
+# Sunday's row: the morning's in the plain fields, the evening's in evening_*.
+PLAN_FIELDS = ("songs", "worship_leader_notes", "practice_datetime", "practice_location")
+ALL_PLAN_FIELDS = [*PLAN_FIELDS, *(f"evening_{f}" for f in PLAN_FIELDS)]
+
+
+def plan_field(svc, field):
+	return f"evening_{field}" if _svc(svc) == "Evening" else field
+
+
+def plan_of(row, svc):
+	"""One service's plan from a Sunday Service Info row, as the app gets it."""
+	v = {f: (row or {}).get(plan_field(svc, f)) for f in PLAN_FIELDS}
+	return {
+		"practice_datetime": str(v["practice_datetime"]) if v["practice_datetime"] else None,
+		"practice_location": v["practice_location"] or "",
+		"worship_leader_notes": v["worship_leader_notes"] or "",
+		"songs_text": v["songs"] or "",
+	}
+
+
+def service_to_plan(d, service_time=None):
+	"""The service whose songs or practice the user may change. A page opened
+	before services had their own plans sends none: use the one they lead."""
+	if service_time:
+		if service_time not in SERVICES:
+			frappe.throw("Choose the morning or the evening service.")
+		perms.require_lead_or_leader(d, service_time)
+		return service_time
+	perms.require_lead_or_leader(d)
+	led = [s for s in SERVICES if perms.leads_service(d, s)]
+	if len(led) != 1:
+		frappe.throw("The morning and evening now have their own songs and practice. Refresh the page, then choose the service.")
+	return led[0]
+
+
 def display_name(firstname=None, lastname=None, nickname=None):
 	"""What the music team sees: the member's nickname, else first + last name."""
 	return (nickname or "").strip() or ((firstname or "") + " " + (lastname or "")).strip()
@@ -579,6 +615,8 @@ def _ensure_schedule(month, year):
 		offset = {"Saturday": 1, "Friday": 2, "Thursday": 3, "Wednesday": 4, "Sunday": 0}.get(s["practice_weekday"], 1)
 		row["practice_datetime"] = f"{d - timedelta(days=offset)} {s['practice_time']}"
 		row["practice_location"] = s["practice_location"]
+		for f in ("practice_datetime", "practice_location"):
+			row[plan_field("Evening", f)] = row[f]
 		doc.append("sundays", row)
 	doc.sundays.sort(key=lambda r: str(r.sunday_date))
 	for i, r in enumerate(doc.sundays, 1):
@@ -714,10 +752,10 @@ def _lineup_members(d, svc=None, roles=None):
 	return set(frappe.get_all("Ministry Schedule Assignment", filters=filters, pluck="member"))
 
 
-def alert_lineup(d, title, detail, alert_type, merge_minutes=0):
-	"""Everyone on that Sunday's lineups (both services), except whoever made the change."""
+def alert_lineup(d, title, detail, alert_type, merge_minutes=0, svc=None):
+	"""Everyone on that service's lineup (both services without `svc`), except whoever made the change."""
 	me = perms.own_member()
-	users = {_member_user(m) for m in _lineup_members(d) if m != me}
+	users = {_member_user(m) for m in _lineup_members(d, svc) if m != me}
 	alert(users - {frappe.session.user}, title, detail, alert_type, "/music/me", merge_minutes)
 	return len({u for u in users if u} - {frappe.session.user})
 
@@ -856,7 +894,7 @@ def _fmt_date(d):
 
 
 def _build_services(ctx, dates):
-	"""Both services of each date with every slot (numbered per role), the day's
+	"""Both services of each date with every slot (numbered per role), its own
 	plan and setlist, and open declines. Used by the month board and the day sheet."""
 	settings = ctx.settings
 	dates = [getdate(d) for d in dates]
@@ -865,8 +903,7 @@ def _build_services(ctx, dates):
 		for x in frappe.get_all(
 			"Sunday Service Info",
 			filters={"sunday_date": ["in", dates], "parenttype": "Ministry Schedule", "parentfield": "sundays"},
-			fields=["sunday_date", "theme", "sermon_title", "sermon_passage", "songs",
-			        "worship_leader_notes", "practice_datetime", "practice_location"],
+			fields=["sunday_date", "theme", "sermon_title", "sermon_passage", *ALL_PLAN_FIELDS],
 		):
 			info[str(x.sunday_date)] = x
 
@@ -923,11 +960,8 @@ def _build_services(ctx, dates):
 				"is_past": d < getdate(),
 				"theme": si.get("theme") or "",
 				"sermon_title": si.get("sermon_title") or "",
-				"practice_datetime": str(si.get("practice_datetime")) if si.get("practice_datetime") else None,
-				"practice_location": si.get("practice_location") or "",
-				"worship_leader_notes": si.get("worship_leader_notes") or "",
-				"songs_text": si.get("songs") or "",
-				"setlist": setlists.get(str(d)),
+				**plan_of(si, svc),
+				"setlist": setlists.get((str(d), svc)),
 				"slots": slots,
 			})
 	return services, open_declines
@@ -942,7 +976,7 @@ def get_day(sunday_date):
 	services, _dec = _build_services(ctx, [d])
 	leader = perms.is_music_leader()
 	for s in services:
-		# A worship leader manages the lineup and attendance of the service they lead.
+		# A worship leader manages only the service they lead: lineup, attendance, songs and practice.
 		s["can_edit"] = leader or perms.leads_service(d, s["service"])
 	members = {}
 	for m in ctx.members:
@@ -1518,7 +1552,7 @@ def get_my_dashboard(member=None):
 		for s in frappe.get_all(
 			"Sunday Service Info",
 			filters={"sunday_date": ["in", dates], "parenttype": "Ministry Schedule", "parentfield": "sundays"},
-			fields=["parent", "sunday_date", "theme", "sermon_title", "practice_datetime", "practice_location", "worship_leader_notes", "songs"],
+			fields=["parent", "sunday_date", "theme", "sermon_title", *ALL_PLAN_FIELDS],
 		):
 			info[str(s.sunday_date)] = s
 	status_by_sched = dict(frappe.get_all(
@@ -1526,8 +1560,7 @@ def get_my_dashboard(member=None):
 		fields=["name", "status"], as_list=True,
 	))
 	settings = ctx.settings
-	# Dates where this member leads either service: they can change that day's songs.
-	# The services this member leads (Manage Sunday shows on those cards only).
+	# The services this member leads (Manage Sunday shows on those cards only; songs and practice are per service).
 	lead_services = {(str(r.sunday_date), _svc(r.service_time)) for r in ctx.rows if r.member == member and r.music_role == perms.LEAD_ROLE}
 	flags = _lineup_flags(dates)
 	photos = _member_photos({x.member for r in mine + led_recent for x in ctx.slots.get((r.sunday_date, r.service_time), {}).values() if x.member})
@@ -1571,11 +1604,8 @@ def get_my_dashboard(member=None):
 			"published": status_by_sched.get(r.parent) == "Published",
 			"theme": si.get("theme") or "",
 			"sermon_title": si.get("sermon_title") or "",
-			"practice_datetime": str(si.get("practice_datetime")) if si.get("practice_datetime") else None,
-			"practice_location": si.get("practice_location") or "",
-			"worship_leader_notes": si.get("worship_leader_notes") or "",
-			"songs_text": si.get("songs") or "",
-			"setlist": setlists.get(str(r.sunday_date)),
+			**plan_of(si, r.service_time),
+			"setlist": setlists.get((str(r.sunday_date), _svc(r.service_time))),
 			"lineup": lineup,
 			"leading": leading,
 			"can_plan": (str(r.sunday_date), _svc(r.service_time)) in lead_services,
@@ -1925,13 +1955,17 @@ def merge_music_member(source, target):
 		roles = [r for r in roles if r != perms.LEAD_ROLE]
 	_set_roles(tgt, roles, preferred)
 	tgt.save(ignore_permissions=True)
-	# Move links, then drop the placeholder.
+	# Move links, then drop the placeholder. Where both answered for an activity, the real record's answer stays.
+	answered = frappe.get_all("Music Activity Reply", filters={"member": target}, pluck="activity")
+	if answered:
+		frappe.db.delete("Music Activity Reply", {"member": source, "activity": ["in", answered]})
 	for doctype, field in (
 		("Ministry Schedule Assignment", "member"), ("Ministry Schedule Assignment", "auto_filled_from"),
 		("Schedule Decline", "member"), ("Member Unavailability", "member"), ("Music Attendance Log", "member"),
 		("Music Swap Request", "from_member"), ("Music Swap Request", "to_member"),
 		("Music Team Registration", "matched_church_member"), ("Music Team Registration", "linked_music_member"),
 		("Music Team Notification Recipient", "member"), ("Music Team Notification", "sender"),
+		("Music Activity Reply", "member"),
 	):
 		if frappe.db.has_column(doctype, field):
 			frappe.db.sql(f"update `tab{doctype}` set `{field}` = %s where `{field}` = %s", (target, source))

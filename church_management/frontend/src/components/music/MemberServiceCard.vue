@@ -1,9 +1,10 @@
 <script setup>
 /** One service the member is on: role + status, actions, practice, setlist and the full lineup. */
 import { computed, ref } from "vue";
-import { fmtDate, fmtPractice, fmtTime, monthShort, dayNum, weekdayShort, relDays, firstNameOf } from "@/utils/musicFormat";
+import { fmtDate, fmtPractice, fmtTime, monthShort, dayNum, weekdayShort, relDays, firstNameOf, rolesText } from "@/utils/musicFormat";
 import SlotStatus from "@/components/music/SlotStatus.vue";
 import SetlistPeek from "@/components/music/SetlistPeek.vue";
+import { useSessionStore } from "@/stores/session";
 import MusicAvatar from "@/components/MusicAvatar.vue";
 import ShareLineupSheet from "@/components/music/ShareLineupSheet.vue";
 import { lineupText } from "@/utils/lineupText";
@@ -11,11 +12,11 @@ import { lineupText } from "@/utils/lineupText";
 const props = defineProps({
   svc: { type: Object, required: true },
   busy: { type: Boolean, default: false },
-  featured: { type: Boolean, default: false },
   // Is it in the member's phone calendar? See calendarState() in utils/phoneCalendar.
   calendar: { type: Object, default: () => ({ state: "new", changes: [] }) },
 });
-const emit = defineEmits(["accept", "decline", "swap", "manage", "decline-extra", "calendar"]);
+const emit = defineEmits(["accept", "decline", "swap", "manage", "decline-extra", "calendar", "reordered", "close"]);
+const session = useSessionStore();
 const sharing = ref(false);
 // The calendar button takes the place of Accept once the member has accepted.
 const CAL_BOX = "M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25A2.25 2.25 0 0 1 18.75 21H5.25A2.25 2.25 0 0 1 3 18.75Z";
@@ -115,6 +116,14 @@ function noteOf(l) {
           <div class="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-stone-500">
             <span v-if="!svc.published" class="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-stone-500">Draft</span>
             <span class="truncate">{{ !svc.published ? "· " : "" }}{{ relDays(svc.date) }}</span>
+            <button
+              class="-my-2 inline-flex min-h-[36px] items-center gap-1 px-1.5 text-xs font-semibold text-[#A91038] hover:underline"
+              aria-expanded="true" :aria-label="`Close ${fmtDate(svc.date)} ${svc.service}`"
+              @click="emit('close')"
+            >
+              Close
+              <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 15.75 7.5-7.5 7.5 7.5" /></svg>
+            </button>
           </div>
           <div class="flex items-start gap-2 sm:gap-3">
             <div
@@ -203,21 +212,16 @@ function noteOf(l) {
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="inline-flex items-center gap-1 rounded-full bg-[#A91038] px-3 py-1 text-sm font-bold text-white shadow-sm shadow-rose-900/20">
             <svg v-if="svc.leading" class="h-3.5 w-3.5" fill="currentColor" viewBox="0 0 24 24" aria-label="You're leading"><path d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5L2.6 9.3l6.5-.9L12 2.5z" /></svg>
-            {{ svc.role_label || svc.role }}
+            <span><span class="font-medium opacity-90">Assigned:</span> {{ rolesText(svc) }}</span>
           </span>
-          <span
-            v-for="x in svc.extras || []" :key="x.row_name"
-            class="inline-flex items-center gap-1 rounded-full bg-white py-0.5 pl-2.5 pr-1 text-xs font-semibold text-stone-800 ring-1 ring-stone-200"
-            :title="`Extra duty on top of ${svc.role_label || svc.role}`"
-          >
-            + {{ x.role }}
+          <template v-if="!svc.is_past">
             <button
-              v-if="!svc.is_past"
-              class="rounded-full px-1.5 py-0.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
-              :aria-label="`Hand back ${x.role}`"
+              v-for="x in svc.extras || []" :key="x.row_name"
+              class="min-h-[28px] rounded-full bg-white px-2.5 text-xs font-semibold text-rose-700 ring-1 ring-stone-200 hover:bg-rose-50"
+              :title="`Hand back ${x.role} and keep ${svc.role_label || svc.role}`"
               @click="emit('decline-extra', x)"
-            >Can't</button>
-          </span>
+            >Can't do {{ x.role }}</button>
+          </template>
           <span v-if="svc.auto_filled_from_name" class="rounded-full bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-200">
             Covering for {{ svc.auto_filled_from_name }}
           </span>
@@ -270,7 +274,10 @@ function noteOf(l) {
           <svg class="h-4 w-4 text-stone-400 transition" :class="showSongs ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
         </button>
         <div v-if="showSongs" class="mt-2.5">
-          <SetlistPeek :setlist="svc.setlist" :songs-text="svc.songs_text" :can-add="svc.can_plan" @add="emit('manage', 'songs')" />
+          <SetlistPeek :setlist="svc.setlist" :songs-text="svc.songs_text" :can-add="svc.can_plan"
+            :reorder="svc.can_plan || session.isLeader ? { date: svc.date, service: svc.service } : null"
+            @add="emit('manage', 'songs')" @reordered="(s) => emit('reordered', s)"
+          />
         </div>
       </template>
     </div>

@@ -17,11 +17,15 @@ function manila(date, time) {
 const plus = (d, minutes) => new Date(d.getTime() + minutes * 6e4);
 
 const serviceId = (s) => `music-${s.date}-${s.service.toLowerCase()}`;
-const practiceId = (s) => `music-practice-${s.date}`;
+// The morning's practice keeps the id from when a Sunday had only one.
+const practiceId = (s) => `music-practice-${s.date}${s.service === "Evening" ? "-evening" : ""}`;
+const isPractice = (id) => id.startsWith("music-practice-");
+/** The same Sunday's practice for the other service. */
+const twinId = (id) => (id.endsWith("-evening") ? id.slice(0, -"-evening".length) : `${id}-evening`);
 const rolesOf = (s) => [s.role_label || s.role, ...(s.extras || []).map((x) => x.role)].join(" + ");
 
-/** Each service, plus its practice when one is set and still ahead. Morning and
- * evening on the same Sunday share one practice, so it is listed once. */
+/** Each service, plus its practice when one is set and still ahead. When morning
+ * and evening practise together, that practice is listed once. */
 export function calendarEvents(services) {
   const events = new Map();
   for (const s of services) {
@@ -33,7 +37,7 @@ export function calendarEvents(services) {
       if (start > new Date()) {
         events.set(id, {
           id,
-          title: "Music team practice",
+          title: `Music team practice (${s.service.toLowerCase()})`,
           role: "",
           place: place || "Church",
           start,
@@ -56,6 +60,13 @@ export function calendarEvents(services) {
       location: CHURCH,
       details: `You're serving as ${roles}.\nSongs and lineup: ${APP_URL}`,
     });
+  }
+  for (const [id, e] of events) {
+    const twin = isPractice(id) && !id.endsWith("-evening") && events.get(twinId(id));
+    if (twin && +twin.start === +e.start && twin.place === e.place) {
+      events.delete(twin.id);
+      e.title = "Music team practice";
+    }
   }
   return [...events.values()].sort((a, b) => a.start - b.start);
 }
@@ -146,11 +157,19 @@ const isoUtc = (d) => d.toISOString().replace(/\.\d{3}/, ""); // 2027-01-03T01:0
 export const toSaved = (events) =>
   Object.fromEntries(events.map((e) => [e.id, { start: isoUtc(e.start), role: e.role, place: e.place }]));
 
+/** What the member saved for this event. Someone serving both services may have
+ * it under the other one's practice, when both are at the same time and place. */
+export function savedEvent(e, saved) {
+  if (saved?.[e.id] || !isPractice(e.id)) return saved?.[e.id];
+  const twin = saved?.[twinId(e.id)];
+  return twin?.start === isoUtc(e.start) && twin.place === e.place ? twin : undefined;
+}
+
 /** What to tell the member about one event, or "" when their calendar has it right. */
 export function eventChange(e, saved) {
-  const old = saved?.[e.id];
+  const old = savedEvent(e, saved);
   const when = fmtEventTime(e.start);
-  const practice = e.id.startsWith("music-practice-");
+  const practice = isPractice(e.id);
   if (!old) return practice ? `Practice, ${when}, isn't in your calendar yet` : "";
   const out = [];
   if (old.start !== isoUtc(e.start)) out.push(practice ? `Practice is now ${when}` : `The service is now ${when}`);
@@ -176,10 +195,14 @@ export function calendarState(s, saved) {
 /** Added events whose slot is no longer the member's: [{ id, label }]. */
 export function leftoverEvents(services, saved) {
   const mine = new Set(services.flatMap((s) => [serviceId(s), practiceId(s)]));
+  // Still needed when the other service's practice is that same one.
+  for (const e of calendarEvents(services)) {
+    if (savedEvent(e, saved) && !saved[e.id]) mine.add(twinId(e.id));
+  }
   return Object.entries(saved || {})
     .filter(([id, e]) => !mine.has(id) && new Date(e.start) > new Date())
     .map(([id, e]) => {
-      const what = id.startsWith("music-practice-") ? "Practice" : id.endsWith("morning") ? "Morning worship" : "Evening worship";
+      const what = isPractice(id) ? "Practice" : id.endsWith("morning") ? "Morning worship" : "Evening worship";
       return { id, label: `${what} · ${fmtEventTime(new Date(e.start))}` };
     });
 }

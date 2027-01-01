@@ -2,8 +2,9 @@
 /**
  * Manage one Sunday: both lineups, the songs, and practice & notes, in tabs.
  * Open to whoever leads worship that day (morning or evening), Music Team
- * Leaders and the Administrator. Songs and practice save only when the leader
- * presses Save, which asks whether to notify that Sunday's lineup.
+ * Leaders and the Administrator. Songs, practice and notes belong to one
+ * service: a worship leader changes only the service they lead. They save only
+ * when the leader presses Save, which asks whether to notify that lineup.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
@@ -21,6 +22,7 @@ import MusicAvatar from "@/components/MusicAvatar.vue";
 const props = defineProps({
   date: { type: String, required: true },
   tab: { type: String, default: "lineup" }, // lineup | songs | practice
+  service: { type: String, default: "" }, // Morning | Evening: whose songs and practice open first
 });
 const emit = defineEmits(["close", "changed"]);
 const API = "church_management.api.music_schedule.";
@@ -32,7 +34,9 @@ const current = ref(props.tab);
 const assigning = ref(null);
 const busy = ref("");
 const saving = ref(false);
-const setlist = ref(null);
+const service = ref(props.service);
+const plans = computed(() => (day.value?.services || []).filter((s) => s.can_edit !== false));
+const plan = computed(() => plans.value.find((s) => s.service === service.value) || plans.value[0] || null);
 const form = ref({ practice: "", location: "", notes: "", legacy: "" });
 const dirty = ref(false);
 const editor = ref(null); // SetlistEditor (exposes save / discard)
@@ -42,17 +46,7 @@ const confirming = ref(false); // the "notify the lineup?" step in the footer
 async function load(resetForm = false) {
   try {
     day.value = await call(API + "get_day", { sunday_date: props.date });
-    const first = day.value.services[0] || {};
-    setlist.value = first.setlist;
-    if (resetForm || !dirty.value) {
-      form.value = {
-        practice: (first.practice_datetime || "").replace(" ", "T").slice(0, 16),
-        location: first.practice_location || "",
-        notes: first.worship_leader_notes || "",
-        legacy: first.songs_text || "",
-      };
-      dirty.value = false;
-    }
+    if (resetForm || !dirty.value) fillForm();
   } catch (e) {
     toastError(e);
   } finally {
@@ -60,6 +54,25 @@ async function load(resetForm = false) {
   }
 }
 onMounted(() => load(true));
+function fillForm() {
+  const p = plan.value || {};
+  form.value = {
+    practice: (p.practice_datetime || "").replace(" ", "T").slice(0, 16),
+    location: p.practice_location || "",
+    notes: p.worship_leader_notes || "",
+    legacy: p.songs_text || "",
+  };
+  dirty.value = false;
+}
+function switchService(name) {
+  if (name === plan.value?.service) return;
+  if (unsaved.value && !window.confirm(`You have unsaved changes for the ${lineupName.value}. Discard them?`)) return;
+  songsDirty.value = false; // the other service opens in a fresh editor
+  confirming.value = false;
+  service.value = name;
+  fillForm();
+}
+const lineupName = computed(() => `${(plan.value?.service || "").toLowerCase()} service`);
 
 const isPast = computed(() => day.value?.services?.[0]?.is_past);
 const TABS = computed(() => [
@@ -108,6 +121,7 @@ async function savePlan(notify) {
       month: MONTHS[d.getMonth()],
       year: d.getFullYear(),
       sunday_date: props.date,
+      service_time: plan.value.service,
       songs: form.value.legacy,
       practice_datetime: form.value.practice ? form.value.practice.replace("T", " ") + ":00" : "",
       practice_location: form.value.location,
@@ -117,6 +131,7 @@ async function savePlan(notify) {
     dirty.value = false;
     confirming.value = false;
     toast({ title: "Saved", body: savedBody(notify, r.notified) });
+    await load(); // so switching services shows what was saved
     emit("changed");
   } catch (e) {
     toastError(e);
@@ -126,7 +141,7 @@ async function savePlan(notify) {
 }
 function savedBody(notify, n) {
   if (!notify) return "The team wasn't notified.";
-  return n ? `${n} ${n === 1 ? "person" : "people"} on this Sunday's lineup notified.` : "Nobody else on the lineup has a login to notify.";
+  return n ? `${n} ${n === 1 ? "person" : "people"} in the ${lineupName.value} notified.` : "Nobody else on that lineup has a login to notify.";
 }
 async function saveSongs(notify) {
   saving.value = true;
@@ -146,7 +161,7 @@ function switchTab(id) {
   if (id === current.value) return;
   if (unsaved.value && !window.confirm("You have unsaved changes on this tab. Discard them?")) return;
   if (current.value === "songs" && songsDirty.value) editor.value?.discard();
-  if (current.value === "practice" && dirty.value) load(true);
+  if (current.value === "practice" && dirty.value) fillForm();
   confirming.value = false;
   current.value = id;
 }
@@ -243,14 +258,28 @@ function close() {
         <p v-if="!isPast && !session.isLeader" class="mt-4 text-xs text-stone-500">Only a Music Team Leader can change who leads worship.</p>
       </div>
 
+      <!-- Songs and practice belong to one service -->
+      <div v-if="current !== 'lineup' && plan" class="mb-3">
+        <div v-if="plans.length > 1" class="grid grid-cols-2 gap-1 rounded-2xl bg-stone-100 p-1" role="radiogroup" aria-label="Service">
+          <button
+            v-for="p in plans" :key="p.service" role="radio"
+            :aria-checked="p.service === plan.service"
+            class="min-h-[40px] rounded-xl px-3 text-sm font-semibold transition"
+            :class="p.service === plan.service ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-600 hover:text-stone-900'"
+            @click="switchService(p.service)"
+          >{{ p.service }} · {{ fmtTime(p.time) }}</button>
+        </div>
+        <p v-else class="text-sm font-semibold text-stone-800">{{ plan.service }} service · {{ fmtTime(plan.time) }}</p>
+      </div>
+
       <!-- Songs -->
       <div v-show="current === 'songs'">
         <div class="rounded-2xl bg-stone-50/70 p-3 ring-1 ring-stone-100">
-          <SetlistEditor ref="editor" :service-date="date" v-model:setlist="setlist" @dirty="(v) => { songsDirty = v; if (!v) confirming = false; }" />
+          <SetlistEditor v-if="plan" :key="plan.service" ref="editor" :service-date="date" :service="plan.service" v-model:setlist="plan.setlist" @dirty="(v) => { songsDirty = v; if (!v) confirming = false; }" />
         </div>
         <p class="mt-2 flex items-center gap-1.5 text-[12px] text-stone-500">
           <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" /></svg>
-          Nothing is sent until you press Save. You can then choose whether to notify this Sunday's lineup. Both services share this set.
+          Nothing is sent until you press Save. You can then choose whether to notify the lineup. These songs are for the {{ lineupName }} only.
         </p>
       </div>
 
@@ -274,14 +303,14 @@ function close() {
           <span class="mb-1 block text-xs font-semibold text-stone-600">Other song notes (not in the library)</span>
           <textarea v-model="form.legacy" rows="2" class="cm-field h-auto py-2.5" @input="dirty = true" />
         </label>
-        <p class="text-[12px] text-stone-500">Nothing is sent until you press Save. You can then choose whether to notify this Sunday's lineup.</p>
+        <p class="text-[12px] text-stone-500">Nothing is sent until you press Save. You can then choose whether to notify the lineup. This is for the {{ lineupName }} only.</p>
       </div>
     </template>
 
     <template v-if="current === 'songs' || current === 'practice'" #footer>
       <!-- Step 2: confirm, and choose whether the lineup hears about it -->
       <template v-if="confirming">
-        <p class="mr-auto text-sm font-semibold text-stone-800">Notify everyone on this Sunday's lineup about the {{ current === "songs" ? "songs" : "practice and notes" }}?</p>
+        <p class="mr-auto text-sm font-semibold text-stone-800">Notify everyone in the {{ lineupName }} about the {{ current === "songs" ? "songs" : "practice and notes" }}?</p>
         <button class="rounded-xl px-3 py-2.5 text-sm font-semibold text-stone-600 hover:bg-stone-100" :disabled="saving" @click="confirming = false">Back</button>
         <button
           class="rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-50 disabled:opacity-50"

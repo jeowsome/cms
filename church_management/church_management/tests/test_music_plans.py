@@ -1,0 +1,322 @@
+"""Morning and evening have their own songs, practice and notes: one worship
+leader's save must never change, or notify, the other service.
+
+Dates are in 2099 and every test is rolled back. set_worship_plan commits, so
+commits are turned off while the tests run.
+
+Run: bench --site <test site> run-tests --module church_management.church_management.tests.test_music_plans
+"""
+import json
+from unittest.mock import patch
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from church_management.api import music_calendar, music_lineups as lineups, music_schedule as ms, music_team, songs
+from church_management.patches.v2027_01 import split_plan_by_service as split
+
+MONTH, YEAR, DAY = "March", 2099, "2099-03-01"  # a Sunday
+AM, PM, BOTH = "_test_am_lead@example.com", "_test_pm_lead@example.com", "_test_both@example.com"
+
+
+class TestMusicPlans(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		commits = patch.object(frappe.db, "commit")
+		commits.start()
+		self.addCleanup(commits.stop)
+		self.addCleanup(frappe.db.rollback)
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.members = {}
+		for i, user in enumerate((AM, PM, BOTH)):
+			if not frappe.db.exists("User", user):
+				frappe.get_doc({
+					"doctype": "User", "email": user, "first_name": f"Test{i}", "send_welcome_email": 0,
+					"roles": [{"role": "Music Team Member"}, {"role": "Worship Leader"}],
+				}).insert(ignore_permissions=True)
+			m = frappe.new_doc("Church Member")
+			m.update({"envelope_number": f"_T{i}", "firstname": f"Test{i}", "lastname": "Member", "email_address": user})
+			m.flags.ignore_mandatory = True
+			self.members[user] = m.insert(ignore_permissions=True, ignore_links=True).name
+		doc = ms._ensure_schedule(MONTH, YEAR)
+		for user, role, svc in (
+			(AM, "Worship Lead", "Morning"), (PM, "Worship Lead", "Evening"),
+			(BOTH, "Keyboard", "Morning"), (BOTH, "Back Up Singer", "Evening"),
+		):
+			doc.append("assignments", {
+				"sunday_date": DAY, "service_time": svc, "ministry": "Music Team", "music_role": role,
+				"member": self.members[user], "member_name": user, "slot_no": 1,
+			})
+		doc.status = "Published"
+		doc.save(ignore_permissions=True)
+		self.songs = [
+			frappe.get_doc({"doctype": "Song", "title": f"_Test Song {n}", "language": "English"}).insert(ignore_permissions=True).name
+			for n in "ABC"
+		]
+
+	def save(self, user, *names, **kw):
+		frappe.set_user(user)
+		return songs.save_setlist(DAY, json.dumps([{"song": n} for n in names]), **kw)
+
+	def plan(self, user, **kw):
+		frappe.set_user(user)
+		return music_team.set_worship_plan(MONTH, YEAR, DAY, **kw)
+
+	def cards(self, user=BOTH):
+		frappe.set_user(user)
+		return {s["service"]: s for s in ms._build_services(ms.Ctx(ms.getdate(DAY), ms.getdate(DAY)), [DAY])[0]}
+
+	def titles(self, card):
+		return [i["song"] for i in (card["setlist"] or {}).get("items", [])]
+
+	def test_each_service_keeps_its_own_songs(self):
+		a, b, c = self.songs
+		self.save(AM, a, b, service_time="Morning")
+		self.save(PM, c, service_time="Evening")
+		cards = self.cards()
+		self.assertEqual(self.titles(cards["Morning"]), [a, b])
+		self.assertEqual(self.titles(cards["Evening"]), [c])
+
+	def test_each_service_keeps_its_own_practice(self):
+		self.plan(AM, practice_datetime="2099-02-28 15:00:00", worship_leader_notes="am", service_time="Morning")
+		self.plan(PM, practice_datetime="2099-03-01 16:30:00", worship_leader_notes="pm", service_time="Evening")
+		cards = self.cards()
+		self.assertEqual(cards["Morning"]["practice_datetime"], "2099-02-28 15:00:00")
+		self.assertEqual(cards["Evening"]["practice_datetime"], "2099-03-01 16:30:00")
+		self.assertEqual([cards[s]["worship_leader_notes"] for s in ms.SERVICES], ["am", "pm"])
+
+	def test_cannot_change_the_other_service(self):
+		for svc, user in (("Evening", AM), ("Morning", PM)):
+			with self.assertRaises(frappe.PermissionError):
+				self.save(user, self.songs[0], service_time=svc)
+			with self.assertRaises(frappe.PermissionError):
+				self.plan(user, worship_leader_notes="x", service_time=svc)
+			with self.assertRaises(frappe.PermissionError):
+				frappe.set_user(user)
+				songs.set_setlist_share(DAY, 1, service_time=svc)
+
+	def test_a_page_opened_before_the_change_saves_only_the_service_led(self):
+		a, b, _c = self.songs
+		self.save(AM, a)
+		self.save(PM, b)
+		cards = self.cards()
+		self.assertEqual((self.titles(cards["Morning"]), self.titles(cards["Evening"])), ([a], [b]))
+		# Someone who leads neither or both must say which.
+		with patch.object(ms.perms, "is_music_leader", return_value=True), self.assertRaises(frappe.ValidationError):
+			self.save(BOTH, a)
+		with self.assertRaises(frappe.ValidationError):
+			self.save(AM, a, service_time="Noon")
+
+	def test_only_that_lineup_is_notified(self):
+		def told():
+			return set(frappe.get_all("Music Team Alert", filters={"title": ["like", "%Mar 1%"]}, pluck="user"))
+
+		with patch("church_management.api.music_push.notify"):
+			self.save(AM, self.songs[0], service_time="Morning", notify=1)
+			self.assertEqual(told(), {BOTH})
+			self.plan(AM, practice_datetime="2099-02-28 13:00:00", service_time="Morning")
+			self.assertEqual(told(), {BOTH})
+			self.plan(PM, practice_datetime="2099-03-01 13:00:00", service_time="Evening")
+		self.assertEqual(told(), {BOTH})
+		titles = frappe.get_all("Music Team Alert", filters={"user": BOTH, "title": ["like", "%Mar 1%"]}, pluck="title")
+		self.assertEqual(sorted(titles), [
+			"Practice changed for Sun, Mar 1 (evening)", "Practice changed for Sun, Mar 1 (morning)",
+			"Songs for Sun, Mar 1 (morning)",
+		])
+
+	def test_new_month_starts_both_practices(self):
+		frappe.set_user("Administrator")
+		row = ms._ensure_schedule(MONTH, YEAR).sundays[0]
+		self.assertTrue(row.practice_datetime)
+		self.assertEqual(str(row.practice_datetime), str(row.evening_practice_datetime))
+
+	def test_split_copies_to_both_services_once(self):
+		a, b, _c = self.songs
+		self.save(AM, a, b, service_time="Morning")
+		frappe.set_user("Administrator")
+		name = ms._ensure_schedule(MONTH, YEAR).sundays[0].name
+		frappe.db.set_value("Sunday Service Info", name, {
+			"practice_datetime": "2099-02-28 15:00:00", "evening_practice_datetime": None,
+			"worship_leader_notes": "n", "evening_worship_leader_notes": None,
+		})
+		split.copy_plans()
+		split.split_setlists()
+		split.split_setlists()
+		cards = self.cards()
+		self.assertEqual(self.titles(cards["Morning"]), self.titles(cards["Evening"]))
+		self.assertEqual(cards["Evening"]["practice_datetime"], "2099-02-28 15:00:00")
+		self.assertEqual(cards["Evening"]["worship_leader_notes"], "n")
+		self.assertEqual(frappe.db.count("Worship Setlist", {"service_date": DAY}), 2)
+
+	def test_saved_practices_follow_evening_only_members(self):
+		ev = {"start": "2099-03-01T10:00:00Z", "role": "", "place": "Church"}
+		for user, services in ((PM, ["evening"]), (BOTH, ["morning", "evening"])):
+			saved = {"music-practice-2099-03-01": ev, **{f"music-2099-03-01-{s}": ev for s in services}}
+			frappe.defaults.set_user_default(music_calendar.KEY, json.dumps(saved), user)
+		split.rename_saved_practices()
+		frappe.set_user(PM)
+		self.assertIn("music-practice-2099-03-01-evening", music_calendar.get_my_calendar())
+		frappe.set_user(BOTH)
+		self.assertIn("music-practice-2099-03-01", music_calendar.get_my_calendar())
+
+	# ---- every lineup, open spots and volunteering (api/music_lineups.py)
+
+	def skills(self, user, *roles):
+		cm = frappe.get_doc("Church Member", self.members[user])
+		frappe.set_user("Administrator")
+		ms._set_roles(cm, list(roles))
+		cm.flags.ignore_mandatory = cm.flags.ignore_links = True
+		cm.save(ignore_permissions=True)
+
+	def lineups(self, user):
+		frappe.set_user(user)
+		with patch.object(lineups, "_published_dates", return_value=[ms.getdate(DAY)]):
+			out = lineups.get_lineups()
+		return {(s["service"], x["role"], x["slot_no"]): x for s in out["services"] for x in s["slots"]}
+
+	def test_open_spots_follow_skills(self):
+		self.skills(AM, "Worship Lead", "Keyboard")
+		x = self.lineups(AM)
+		self.assertTrue(x[("Evening", "Keyboard", 1)]["can_take"])
+		self.assertFalse(x[("Evening", "Bass Guitar", 1)]["can_take"])  # not a skill
+		self.assertFalse(x[("Morning", "Bass Guitar", 1)]["can_take"])  # already on that service
+		self.assertEqual(x[("Morning", "Keyboard", 1)]["member"], self.members[BOTH])  # sees others' slots
+		self.assertNotIn("decline", x[("Evening", "Keyboard", 1)])
+
+	def test_volunteering_takes_the_spot_and_tells_the_leader(self):
+		self.skills(AM, "Worship Lead", "Keyboard")
+		self.skills(BOTH, "Keyboard", "Back Up Singer")
+		frappe.set_user(AM)
+		with patch("church_management.api.music_push.notify"):
+			lineups.volunteer(DAY, "Evening", "Keyboard")
+		got = self.lineups(AM)[("Evening", "Keyboard", 1)]
+		self.assertEqual((got["member"], got["status"]), (self.members[AM], "accepted"))
+		self.assertIn("volunteered", frappe.get_all("Music Team Alert", filters={"user": PM}, pluck="title", order_by="creation desc")[0])
+		with self.assertRaisesRegex(frappe.ValidationError, "already has this spot"):
+			lineups.volunteer(DAY, "Evening", "Keyboard")
+
+	def test_volunteering_is_refused(self):
+		self.skills(AM, "Worship Lead", "Keyboard")
+		frappe.set_user(AM)
+		for role, svc in (("Bass Guitar", "Evening"), ("Bass Guitar", "Morning"), ("Laptop", "Evening"), ("No Such Role", "Evening")):
+			with self.assertRaises(frappe.ValidationError, msg=f"{role} {svc}"):
+				lineups.volunteer(DAY, svc, role)
+		name = frappe.db.get_value("Ministry Schedule", {"month": MONTH, "year": YEAR})
+		frappe.db.set_value("Ministry Schedule", name, "status", "Draft")
+		with self.assertRaisesRegex(frappe.ValidationError, "isn't published"):
+			lineups.volunteer(DAY, "Evening", "Keyboard")
+		frappe.db.set_value("Ministry Schedule", name, "status", "Published")
+		with patch.object(ms.Ctx, "unavailable", return_value=True), self.assertRaisesRegex(frappe.ValidationError, "away"):
+			lineups.volunteer(DAY, "Evening", "Keyboard")
+
+	def test_only_worship_leaders_take_worship_lead(self):
+		doc = frappe.get_doc("Ministry Schedule", {"month": MONTH, "year": YEAR})
+		doc.assignments = [r for r in doc.assignments if r.service_time == "Morning"]
+		doc.save(ignore_permissions=True)
+		self.skills(BOTH, "Worship Lead", "Keyboard")
+		self.assertTrue(self.lineups(BOTH)[("Evening", "Worship Lead", 1)]["can_take"])
+		frappe.set_user("Administrator")
+		frappe.get_doc("User", BOTH).remove_roles("Worship Leader")
+		self.assertFalse(self.lineups(BOTH)[("Evening", "Worship Lead", 1)]["can_take"])
+
+	def test_activities_come_from_the_published_calendar(self):
+		frappe.set_user(AM)
+		rows = lineups.get_activities()
+		self.assertTrue(all(r["end_date"] >= str(ms.getdate()) for r in rows))
+		with patch.object(lineups, "published_gpoas", return_value=[]):
+			self.assertEqual(lineups.get_activities(), [])
+
+	# ---- reordering songs, and Going / Not going
+
+	def reorder(self, user, *names, svc="Morning"):
+		frappe.set_user(user)
+		return songs.reorder_setlist(DAY, svc, json.dumps(names))
+
+	def test_reorder_keeps_each_songs_details(self):
+		a, b, c = self.songs
+		frappe.set_user(AM)
+		songs.save_setlist(DAY, json.dumps([
+			{"song": a, "section": "Praise", "song_key": "G"}, {"song": b, "notes": "slow"}, {"song": c, "section": "Closing"},
+		]), service_time="Morning")
+		self.save(PM, a, b, service_time="Evening")
+		self.reorder(AM, c, a, b)
+		cards = self.cards()
+		got = [(i["song"], i["section"], i["song_key"], i["notes"]) for i in cards["Morning"]["setlist"]["items"]]
+		self.assertEqual(got, [(c, "Closing", "", ""), (a, "Praise", "G", ""), (b, "", "", "slow")])
+		self.assertEqual(self.titles(cards["Evening"]), [a, b])
+
+	def test_reorder_is_refused(self):
+		a, b, c = self.songs
+		self.save(AM, a, b, service_time="Morning")
+		for names in ((a,), (a, b, c), (a, c), (a, a)):  # the list changed meanwhile
+			with self.assertRaisesRegex(frappe.ValidationError, "changed by someone else"):
+				self.reorder(AM, *names)
+		for user in (PM, BOTH):  # leads the other service, or none
+			with self.assertRaises(frappe.PermissionError):
+				self.reorder(user, b, a)
+		with patch.object(ms.perms, "is_music_leader", return_value=True):
+			self.reorder(BOTH, b, a)
+		self.assertEqual(self.titles(self.cards()["Morning"]), [b, a])
+
+	def activity(self, **kw):
+		frappe.set_user("Administrator")
+		gpoa = frappe.db.get_value("GPOA", {"year": YEAR}) or frappe.get_doc({"doctype": "GPOA", "year": YEAR}).insert().name
+		doc = frappe.new_doc("Church Activity")
+		doc.update({
+			"title": "_Test Fellowship", "department": lineups.MUSIC_DEPARTMENT, "status": "Confirmed", "gpoa": gpoa,
+			"start_date": "2099-03-28", "end_date": "2099-03-28", **kw,
+		})
+		doc.insert()
+		published = patch.object(lineups, "published_gpoas", return_value=[gpoa])
+		published.start()
+		self.addCleanup(published.stop)
+		return doc
+
+	def seen(self, user, doc):
+		frappe.set_user(user)
+		return next((r for r in lineups.get_activities() if r["name"] == doc.name), None)
+
+	def answer(self, user, doc, reply):
+		frappe.set_user(user)
+		lineups.reply_activity(doc.name, reply)
+
+	def test_going_and_not_going(self):
+		doc = self.activity()
+		self.answer(AM, doc, "Going")
+		self.answer(PM, doc, "Going")
+		self.answer(PM, doc, "Not going")  # changed their mind
+		mine = self.seen(AM, doc)
+		self.assertEqual((mine["my_reply"], len(mine["going"]), mine["not_going_count"]), ("Going", 1, 1))
+		self.assertNotIn("not_going", mine)  # names are for the leaders
+		self.assertNotIn("no_answer", mine)
+		with patch.object(ms.perms, "is_music_leader", return_value=True):
+			self.assertEqual(len(self.seen(AM, doc)["not_going"]), 1)
+		self.answer(AM, doc, "")
+		self.assertEqual((self.seen(AM, doc)["my_reply"], self.seen(AM, doc)["going"]), ("", []))
+
+	def test_a_moved_activity_asks_again(self):
+		doc = self.activity()
+		self.answer(AM, doc, "Going")
+		frappe.db.set_value("Church Activity", doc.name, {"start_date": "2099-03-21", "end_date": "2099-03-21"})
+		mine = self.seen(AM, doc)
+		self.assertEqual((mine["my_reply"], mine["moved"], mine["going"]), ("", True, []))
+		self.answer(AM, doc, "Going")
+		self.assertFalse(self.seen(AM, doc)["moved"])
+
+	def test_replies_are_refused(self):
+		doc = self.activity()
+		with self.assertRaises(frappe.ValidationError):
+			self.answer(AM, doc, "Maybe")
+		frappe.db.set_value("Church Activity", doc.name, "status", "Cancelled")
+		with self.assertRaisesRegex(frappe.ValidationError, "no longer on the calendar"):
+			self.answer(AM, doc, "Going")
+		other = self.activity(department="Pasig Men", title="_Test Other")
+		with self.assertRaises(frappe.ValidationError):
+			self.answer(AM, other, "Going")
+
+	def test_replies_never_block_deleting_an_activity(self):
+		doc = self.activity()
+		self.answer(AM, doc, "Going")
+		frappe.set_user("Administrator")
+		frappe.delete_doc("Church Activity", doc.name)
+		self.assertFalse(frappe.db.exists("Music Activity Reply", {"activity": doc.name}))

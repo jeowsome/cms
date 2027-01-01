@@ -48,7 +48,8 @@ function go(i) {
 
 const dateLabel = computed(() =>
   setlist.value
-    ? new Date(setlist.value.service_date + "T00:00:00").toLocaleDateString("en-US", { weekday: "short", month: "long", day: "numeric" })
+    ? new Date(setlist.value.service_date + "T00:00:00").toLocaleDateString("en-US", { weekday: "short", month: "long", day: "numeric" }) +
+      (setlist.value.service_time ? ` · ${setlist.value.service_time}` : "")
     : ""
 );
 

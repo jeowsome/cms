@@ -136,3 +136,6 @@ export function firstNameOf(name) {
   while (end < words.length && !/[\p{L}\p{N}]/u.test(words[end])) end += 1;
   return words.slice(0, end).join(" ");
 }
+
+/** A member's roles in one service: "Back Up Singer 2, Laptop". */
+export const rolesText = (s) => [s.role_label || s.role, ...(s.extras || []).map((x) => x.role)].join(", ");

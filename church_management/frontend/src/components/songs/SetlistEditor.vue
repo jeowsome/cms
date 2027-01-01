@@ -1,6 +1,6 @@
 <script setup>
 /**
- * Worship Leader's setlist for one service date: songs from the library in
+ * Worship Leader's setlist for one service (a date, morning or evening): songs from the library in
  * order, each with the key for that service. Changes stay here until the
  * parent calls save() (exposed), so the team is told once, when the leader
  * confirms, and not on every edit.
@@ -15,6 +15,7 @@ import ShareLink from "@/components/songs/ShareLink.vue";
 
 const props = defineProps({
   serviceDate: { type: String, required: true },
+  service: { type: String, required: true }, // Morning | Evening
   setlist: { type: Object, default: null },
 });
 const emit = defineEmits(["update:setlist", "dirty"]);
@@ -51,13 +52,14 @@ function persist() {
   dirty.value = true;
 }
 
-// Save to the server; notify=true tells this Sunday's lineup. Returns how many were told.
+// Save to the server; notify=true tells this service's lineup. Returns how many were told.
 async function save(notify) {
   status.value = "Saving…";
   error.value = "";
   try {
     const r = await call(store.API + "save_setlist", {
       service_date: props.serviceDate,
+      service_time: props.service,
       items: items.value.map(({ song, song_key, section, notes }) => ({ song, song_key, section, notes })),
       notify: notify ? 1 : 0,
     });
@@ -106,7 +108,7 @@ function notesChanged() {
 }
 
 async function setShare(enabled) {
-  const r = await call(store.API + "set_setlist_share", { service_date: props.serviceDate, enabled: enabled ? 1 : 0 });
+  const r = await call(store.API + "set_setlist_share", { service_date: props.serviceDate, service_time: props.service, enabled: enabled ? 1 : 0 });
   emit("update:setlist", r);
 }
 </script>
@@ -190,7 +192,7 @@ async function setShare(enabled) {
     <SongPickerModal v-if="picking" :exclude="items.map((it) => it.song)" @close="picking = false" @pick="add" />
     <ShareLink
       v-if="shareOpen && setlist"
-      :title="`Setlist · ${serviceDate}`"
+      :title="`Setlist · ${serviceDate} · ${service}`"
       kind="setlist"
       :enabled="!!setlist.share_enabled"
       :url="setlist.share_url"

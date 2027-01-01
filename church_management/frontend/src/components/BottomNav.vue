@@ -53,6 +53,7 @@ const allItems = computed(() => {
   if (session.hasMusicAccess) {
     if (session.isLeader) music.push({ label: "Lineups", to: "/music/lineup", icon: "music", group: "music" });
     if (!session.isLeader || session.churchMember) music.push({ label: "My slots", to: "/music/me", icon: "calendar", group: "music" });
+    if (!session.isLeader) music.push({ label: "Lineups", to: "/music/services", icon: "clipboard", group: "music" });
     music.push({ label: "Songs", to: "/music/songs", icon: "songs", group: "music" });
   }
   const planning = session.hasPlanningAccess

@@ -2,7 +2,7 @@
 /** Put accepted slots (and their practices) in the member's own phone calendar. */
 import { computed } from "vue";
 import { toast } from "@/composables/useMusicToasts";
-import { calendarEvents, downloadIcs, droppedPractices, eventChange, fmtEventTime, googleCalendarUrl, isAndroid } from "@/utils/phoneCalendar";
+import { calendarEvents, downloadIcs, droppedPractices, eventChange, fmtEventTime, googleCalendarUrl, isAndroid, savedEvent } from "@/utils/phoneCalendar";
 import MusicSheet from "@/components/music/MusicSheet.vue";
 
 const props = defineProps({
@@ -12,7 +12,7 @@ const props = defineProps({
 const emit = defineEmits(["close", "added"]); // added(events, ids no longer planned)
 
 const events = computed(() => calendarEvents(props.services));
-const markOf = (e) => (!props.saved?.[e.id] ? null : eventChange(e, props.saved) ? "Changed" : "Added");
+const markOf = (e) => (!savedEvent(e, props.saved) ? null : eventChange(e, props.saved) ? "Changed" : "Added");
 const android = isAndroid();
 // Practices called off since they were added: only the member can delete those.
 const calledOff = computed(() =>

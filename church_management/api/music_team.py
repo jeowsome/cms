@@ -401,8 +401,10 @@ def my_assignments(member=None):
 		SELECT a.name as row_name, a.sunday_date, a.service_time, a.music_role, a.member,
 		       a.member_name, a.confirmed, a.confirmed_on,
 		       ms.month, ms.year, ms.status, ms.name as schedule,
-		       ssi.theme, ssi.sermon_title, ssi.songs,
-		       ssi.practice_datetime, ssi.practice_location, ssi.worship_leader_notes
+		       ssi.theme, ssi.sermon_title,
+		       ssi.songs, ssi.practice_datetime, ssi.practice_location, ssi.worship_leader_notes,
+		       ssi.evening_songs, ssi.evening_practice_datetime, ssi.evening_practice_location,
+		       ssi.evening_worship_leader_notes
 		FROM `tabMinistry Schedule Assignment` a
 		JOIN `tabMinistry Schedule` ms ON a.parent = ms.name
 		LEFT JOIN `tabSunday Service Info` ssi
@@ -415,14 +417,18 @@ def my_assignments(member=None):
 		{"m": member, "t": today},
 		as_dict=True,
 	)
+	from church_management.api import music_schedule as ms
 	from church_management.api.songs import setlists_for_dates
 
 	setlists = setlists_for_dates([r["sunday_date"] for r in rows])
 	for r in rows:
 		r["sunday_date"] = str(r["sunday_date"])
 		r["confirmed_on"] = str(r["confirmed_on"]) if r.get("confirmed_on") else None
-		r["practice_datetime"] = str(r["practice_datetime"]) if r.get("practice_datetime") else None
-		r["setlist"] = setlists.get(r["sunday_date"])
+		plan = ms.plan_of(r, r["service_time"])
+		for f in ms.PLAN_FIELDS:
+			r.pop(f"evening_{f}", None)
+		r.update(plan, songs=plan.pop("songs_text"))
+		r["setlist"] = setlists.get((r["sunday_date"], ms._svc(r["service_time"])))
 	return rows
 
 
@@ -1460,7 +1466,7 @@ def list_swap_candidates(sunday_date, service_time, music_role, exclude_member=N
 
 @frappe.whitelist()
 def get_worship_plan(month, year):
-	"""Return per-Sunday worship plan (songs, practice time/location, notes)."""
+	"""The month's worship plans: songs, practice and notes, one entry per service."""
 	perms.require_music_access()
 	year = int(year)
 	sched_name = frappe.db.get_value(
@@ -1468,25 +1474,28 @@ def get_worship_plan(month, year):
 	)
 	if not sched_name:
 		return {"schedule": None, "sundays": []}
+	from church_management.api import music_schedule as ms
+
 	doc = frappe.get_doc("Ministry Schedule", sched_name)
 	out = []
 	for s in (doc.sundays or []):
-		out.append({
-			"row_name": s.name,
-			"sunday_date": str(s.sunday_date),
-			"theme": s.theme or "",
-			"sermon_title": s.sermon_title or "",
-			"sermon_passage": s.sermon_passage or "",
-			"songs": s.get("songs") or "",
-			"worship_leader_notes": s.get("worship_leader_notes") or "",
-			"practice_datetime": str(s.get("practice_datetime")) if s.get("practice_datetime") else None,
-			"practice_location": s.get("practice_location") or "",
-		})
+		for svc in ms.SERVICES:
+			plan = ms.plan_of(s, svc)
+			out.append({
+				"row_name": s.name,
+				"sunday_date": str(s.sunday_date),
+				"service_time": svc,
+				"theme": s.theme or "",
+				"sermon_title": s.sermon_title or "",
+				"sermon_passage": s.sermon_passage or "",
+				"songs": plan.pop("songs_text"),
+				**plan,
+			})
 	from church_management.api.songs import setlists_for_dates
 
 	setlists = setlists_for_dates([s["sunday_date"] for s in out])
 	for s in out:
-		s["setlist"] = setlists.get(s["sunday_date"])
+		s["setlist"] = setlists.get((s["sunday_date"], s["service_time"]))
 	return {
 		"schedule": {"name": doc.name, "month": doc.month, "year": doc.year, "status": doc.status},
 		"sundays": out,
@@ -1494,49 +1503,44 @@ def get_worship_plan(month, year):
 
 
 @frappe.whitelist()
-def set_worship_plan(month, year, sunday_date, songs=None, practice_datetime=None, practice_location=None, worship_leader_notes=None, notify=1):
-	"""The Sunday's worship leader (or a Music Team Leader) sets songs / practice / notes."""
-	perms.require_lead_or_leader(sunday_date)
-	year = int(year)
-	from church_management.api.music_schedule import _ensure_schedule
+def set_worship_plan(month, year, sunday_date, songs=None, practice_datetime=None, practice_location=None, worship_leader_notes=None, notify=1, service_time=None):
+	"""A service's worship leader (or a Music Team Leader) sets its songs / practice / notes."""
+	from church_management.api import music_schedule as ms
 
-	doc = _ensure_schedule(month, year)
-	sched_name = doc.name
-	target = None
-	for s in (doc.sundays or []):
-		if str(s.sunday_date) == str(sunday_date):
-			target = s
-			break
+	service_time = ms.service_to_plan(sunday_date, service_time)
+	doc = ms._ensure_schedule(month, int(year))
+	target = next((s for s in doc.sundays or [] if str(s.sunday_date) == str(sunday_date)), None)
 	if not target:
 		frappe.throw(f"Sunday {sunday_date} not found in this schedule.")
-	before = (str(target.practice_datetime or ""), target.practice_location or "", target.worship_leader_notes or "", target.songs or "")
-	if songs is not None:
-		target.songs = songs
-	if practice_datetime is not None:
-		target.practice_datetime = practice_datetime or None
-	if practice_location is not None:
-		target.practice_location = practice_location
-	if worship_leader_notes is not None:
-		target.worship_leader_notes = worship_leader_notes
+	before = ms.plan_of(target, service_time)
+	given = {
+		"songs": songs, "practice_location": practice_location, "worship_leader_notes": worship_leader_notes,
+		"practice_datetime": practice_datetime,
+	}
+	for field, value in given.items():
+		if value is not None:
+			target.set(ms.plan_field(service_time, field), (value or None) if field == "practice_datetime" else value)
 	doc.save(ignore_permissions=True)
-	after = (str(target.practice_datetime or ""), target.practice_location or "", target.worship_leader_notes or "", target.songs or "")
+	after = ms.plan_of(target, service_time)
 	notified = 0
 	if after != before and cint(notify):
-		from church_management.api import music_schedule as ms
+		def differs(*fields):
+			return any(after[f] != before[f] for f in fields)
 
-		label = ms._fmt_date(sunday_date)
+		label = f"{ms._fmt_date(sunday_date)} ({service_time.lower()})"
+		moved = differs("practice_datetime", "practice_location")
 		changed = []
-		if after[:2] != before[:2]:
-			when = frappe.utils.get_datetime(target.practice_datetime).strftime("%a, %b %-d %-I:%M %p") if target.practice_datetime else "not set"
-			changed.append(f"Practice: {when}{' · ' + target.practice_location if target.practice_location else ''}")
-		if after[2] != before[2]:
-			changed.append("Notes: " + ((target.worship_leader_notes or "").strip()[:120] or "cleared"))
-		if after[3] != before[3]:
+		if moved:
+			when = frappe.utils.get_datetime(after["practice_datetime"]).strftime("%a, %b %-d %-I:%M %p") if after["practice_datetime"] else "not set"
+			changed.append(f"Practice: {when}{' · ' + after['practice_location'] if after['practice_location'] else ''}")
+		if differs("worship_leader_notes"):
+			changed.append("Notes: " + (after["worship_leader_notes"].strip()[:120] or "cleared"))
+		if differs("songs_text"):
 			changed.append("Song notes updated")
-		title = f"Practice changed for {label}" if after[:2] != before[:2] else f"Plan updated for {label}"
-		notified = ms.alert_lineup(sunday_date, title, " · ".join(changed), "practice", merge_minutes=30)
+		title = f"Practice changed for {label}" if moved else f"Plan updated for {label}"
+		notified = ms.alert_lineup(sunday_date, title, " · ".join(changed), "practice", merge_minutes=30, svc=service_time)
 	frappe.db.commit()
 	_emit("worship_plan_updated", {
-		"schedule": sched_name, "sunday_date": str(sunday_date),
+		"schedule": doc.name, "sunday_date": str(sunday_date), "service_time": service_time,
 	})
 	return {"ok": True, "notified": notified}

@@ -37,6 +37,8 @@ const tabs = computed(() => {
   const mine = session.churchMember || !session.isLeader;
   if (session.isLeader) t.push({ label: "Lineups", to: "/music/lineup" });
   if (mine) t.push({ label: "My schedule", to: "/music/me" });
+  // Leaders see every lineup on their own page; this one is for everyone else.
+  if (!session.isLeader) t.push({ label: "Team lineups", to: "/music/services" });
   if (session.isLeader) {
     t.push({ label: "Team & KPIs", to: "/music/team" });
     t.push({ label: "Rotation", to: "/music/rotation" });
