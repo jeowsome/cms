@@ -2,6 +2,8 @@ import frappe
 from frappe.utils import getdate, formatdate
 import calendar
 
+from church_management.api.music_schedule import MUSIC_MINISTRY, get_settings_dict, is_extra, led_map
+
 _MONTH_INDEX = {name: i for i, name in enumerate(calendar.month_name) if name}
 
 
@@ -97,6 +99,8 @@ def get_context(context):
 				"name": name,
 				"initials": initials,
 				"is_guest": not bool(a.member),
+				"role": a.music_role or "",
+				"slot_no": a.slot_no or 1,
 			}
 			slot = (a.service_time or "").lower()
 			if slot not in ("morning", "evening"):
@@ -105,8 +109,18 @@ def get_context(context):
 
 		# Collapse: if Morning + Evening have the same single person, treat as "all"
 		# so the public page shows one name (indicates assignment for both services).
+		# Ministries with roles (the music team) are listed role by role instead.
+		role_order = None
 		for sd, ministries in assignments_map.items():
 			for ministry, slots in ministries.items():
+				if any(p["role"] for people in slots.values() for p in people):
+					role_order = role_order or _role_order()
+					slots["services"] = [
+						{"time": label, "roles": _by_role(slots[key], role_order)}
+						for key, label in (("all", ""), ("morning", "Morning"), ("evening", "Evening"))
+						if slots[key]
+					]
+					continue
 				m_names = sorted(p["name"] for p in slots["morning"])
 				e_names = sorted(p["name"] for p in slots["evening"])
 				if m_names and m_names == e_names:
@@ -114,10 +128,16 @@ def get_context(context):
 					slots["morning"] = []
 					slots["evening"] = []
 
+		# Sundays another department leads the music, e.g. the Men's Department.
+		led = led_map([s["date"] for s in sundays])
+		for s in sundays:
+			s["music_led_by"] = led.get(getdate(s["date"]), "")
+			if s["music_led_by"]:
+				assignments_map.setdefault(str(s["date"]), {}).setdefault(
+					MUSIC_MINISTRY, {"all": [], "morning": [], "evening": []})
+
 		# Get distinct ministries used in assignments
-		all_ministries = sorted(set(
-			a.ministry for a in schedule.assignments
-		))
+		all_ministries = sorted({m for ministries in assignments_map.values() for m in ministries})
 
 		# Ministry color mapping
 		ministry_colors = _get_ministry_colors(all_ministries)
@@ -150,8 +170,27 @@ def get_context(context):
 		}
 
 	context.schedule = schedule_data
+	context.music_ministry = MUSIC_MINISTRY
 	context.available_months = available_months
 	context.selected_name = selected_name
+
+
+def _role_order():
+	"""{role: position} as set on the music team's Rotation page, extra duties last."""
+	settings = get_settings_dict()
+	roles = list(dict.fromkeys(settings["roles"]["Morning"] + settings["roles"]["Evening"] + list(settings["all_roles"])))
+	roles.sort(key=is_extra)
+	return {role: i for i, role in enumerate(roles)}
+
+
+def _by_role(people, order):
+	"""[{role, names}] for one service, so two Back Up Singers share a line."""
+	grouped = {}
+	for p in sorted(people, key=lambda p: (order.get(p["role"], len(order)), p["role"], p["slot_no"])):
+		names = grouped.setdefault(p["role"], [])
+		if p["name"] not in names:
+			names.append(p["name"])
+	return [{"role": role, "names": names} for role, names in grouped.items()]
 
 
 def _get_ministry_colors(ministries):

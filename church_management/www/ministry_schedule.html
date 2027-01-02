@@ -135,6 +135,36 @@
   .service-time-morning { background: #fef3c7; color: #92400e; }
   .service-time-evening { background: #e0e7ff; color: #3730a3; }
 
+  /* Music team: worship leader first, the rest of the band opens on tap */
+  .ministry-row-roles { align-items: start; }
+  .ministry-row-roles .ministry-row-label { padding-top: 6px; }
+  .band + .band { margin-top: 2px; }
+  .band summary {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; list-style: none;
+    cursor: pointer; padding: 4px 8px; margin: 0 -8px; border-radius: 8px; transition: background 0.15s;
+  }
+  .band summary::-webkit-details-marker { display: none; }
+  .band summary:hover { background: var(--ink-50); }
+  .band summary:focus-visible { outline: 2px solid var(--pine-600); outline-offset: 2px; }
+  .band .service-time-tag { margin: 0; }
+  .band-toggle {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 4px;
+    font-size: 12px; font-weight: 600; color: var(--pine-700); white-space: nowrap;
+  }
+  .band-toggle > span { display: inline-block; }
+  .band-toggle > span::first-letter { text-transform: uppercase; }
+  .band-toggle svg { width: 14px; height: 14px; transition: transform 0.15s; }
+  .band[open] .band-toggle svg { transform: rotate(180deg); }
+  .band dl { margin: 4px 0 12px; padding-left: 14px; border-left: 2px solid var(--ink-200); }
+  .role-line {
+    display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 12px;
+    padding: 6px 0; align-items: baseline; font-size: 14px; line-height: 1.45;
+  }
+  .role-line + .role-line { border-top: 1px solid var(--ink-100); }
+  .role-line dt { font-size: 12.5px; font-weight: 500; color: var(--ink-500); }
+  .role-line dd { font-weight: 600; color: var(--ink-800); }
+  .role-line dd span { display: block; }
+
   /* Filter bar */
   .filter-bar {
     padding: 16px 32px;
@@ -188,6 +218,9 @@
     .ms-footer { padding: 20px 16px !important; }
     .filter-bar { padding: 12px 16px; }
     .ministry-row-public { grid-template-columns: 1fr; gap: 4px; padding: 10px 16px; }
+    .ministry-row-roles .ministry-row-label { padding-top: 0; }
+    .band summary { flex-wrap: nowrap; }
+    .band-toggle-full { display: none; }
     .ms-nav-links .ms-nav-secondary { display: none; }
   }
 
@@ -359,7 +392,45 @@
         {% set all_members = slots.get('all', []) if slots else [] %}
         {% set morning_members = slots.get('morning', []) if slots else [] %}
         {% set evening_members = slots.get('evening', []) if slots else [] %}
-        {% if all_members or morning_members or evening_members %}
+        {% set role_services = slots.get('services', []) if slots else [] %}
+        {% set led_by = service.get('music_led_by') if music_ministry and ministry == music_ministry else '' %}
+        {% if role_services or led_by %}
+          {% set ns.has_any = true %}
+          {% set colors = schedule.ministry_colors.get(ministry, {}) %}
+          <div class="ministry-row-public ministry-row-roles" data-ministry="{{ ministry }}">
+            <div class="ministry-row-label">
+              <span class="legend-dot {{ colors.get('dot', 'bg-sky-500') }}"></span>
+              {{ ministry }}
+            </div>
+            <div class="ministry-row-members">
+              {% for rs in role_services %}
+              {% set leads = rs.roles | selectattr('role', 'equalto', 'Worship Lead') | list %}
+              {% set band = rs.roles | rejectattr('role', 'equalto', 'Worship Lead') | list %}
+              <details class="band">
+                <summary>
+                  {% if rs.time %}<span class="service-time-tag service-time-{{ rs.time | lower }}">{{ rs.time }}</span>{% endif %}
+                  <span>{% if leads %}{{ leads[0].names | join(' & ') }}{% elif led_by %}{{ led_by }}{% else %}Worship leader to follow{% endif %}</span>
+                  {% if band %}
+                  <span class="band-toggle"><span><span class="band-toggle-full">Full </span>team</span>
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg>
+                  </span>
+                  {% endif %}
+                </summary>
+                <dl>
+                  {% for line in band %}
+                  <div class="role-line">
+                    <dt>{{ line.role or 'Serving' }}</dt>
+                    <dd>{% for name in line.names %}<span>{{ name }}</span>{% endfor %}</dd>
+                  </div>
+                  {% endfor %}
+                </dl>
+              </details>
+              {% else %}
+              <div>{{ led_by }}</div>
+              {% endfor %}
+            </div>
+          </div>
+        {% elif all_members or morning_members or evening_members %}
           {% set ns.has_any = true %}
           {% set colors = schedule.ministry_colors.get(ministry, {}) %}
           <div class="ministry-row-public" data-ministry="{{ ministry }}">
