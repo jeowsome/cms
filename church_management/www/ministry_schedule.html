@@ -60,7 +60,7 @@
     text-decoration: none; transition: background 0.15s; cursor: pointer;
   }
   .ms-login-btn:hover { background: var(--pine-700); }
-  .ms-login-btn:focus-visible, .ms-nav-links a:focus-visible, .filter-chip:focus-visible, .month-select:focus-visible {
+  .ms-login-btn:focus-visible, .ms-nav-links a:focus-visible, .month-select:focus-visible {
     outline: 2px solid var(--pine-600); outline-offset: 2px;
   }
 
@@ -147,6 +147,7 @@
   .band summary:hover { background: var(--ink-50); }
   .band summary:focus-visible { outline: 2px solid var(--pine-600); outline-offset: 2px; }
   .band .service-time-tag { margin: 0; }
+  .lead-tag { margin-left: 4px; font-size: 12px; font-weight: 500; color: var(--ink-500); white-space: nowrap; }
   .band-toggle {
     margin-left: auto; display: inline-flex; align-items: center; gap: 4px;
     font-size: 12px; font-weight: 600; color: var(--pine-700); white-space: nowrap;
@@ -174,23 +175,42 @@
     display: flex; flex-wrap: wrap; gap: 16px;
     align-items: center; justify-content: center;
   }
-  .filter-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .filter-label {
-    font-size: 10px; font-weight: 800; text-transform: uppercase;
-    letter-spacing: 0.12em; color: var(--ink-500); margin-right: 6px;
+  .ms-dd { position: relative; }
+  .ms-dd summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; list-style: none;
+    min-width: 200px; padding: 9px 14px; border-radius: 8px; cursor: pointer;
+    font-size: 13px; font-weight: 600; color: var(--ink-700);
+    background: #fff; border: 1px solid var(--ink-200); transition: border-color 0.15s;
   }
-  .filter-chip {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 5px 12px; border-radius: 9999px; cursor: pointer;
-    font-size: 12px; font-weight: 600; color: var(--ink-700);
-    background: #fff; border: 1px solid var(--ink-200);
-    transition: all 0.15s; font-family: var(--font-body);
+  .ms-dd summary::-webkit-details-marker { display: none; }
+  .ms-dd summary:hover, .ms-dd[open] summary { border-color: var(--pine-600); }
+  .ms-dd summary:focus-visible { outline: 2px solid var(--pine-600); outline-offset: 2px; }
+  .ms-dd.filtered summary { background: var(--pine-50); border-color: var(--pine-600); color: var(--pine-900); }
+  .ms-dd-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+  .ms-dd summary svg { width: 16px; height: 16px; flex-shrink: 0; transition: transform 0.15s; }
+  .ms-dd[open] summary svg { transform: rotate(180deg); }
+  .ms-dd-panel {
+    position: absolute; top: calc(100% + 6px); left: 0; z-index: 20;
+    min-width: 100%; width: max-content; max-width: calc(100vw - 32px); max-height: 60vh; overflow-y: auto;
+    padding: 6px; background: #fff; border: 1px solid var(--ink-200); border-radius: 12px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
   }
-  .filter-chip:hover { border-color: var(--pine-600); }
-  .filter-chip.active {
-    background: var(--pine-800); color: #fff; border-color: var(--pine-800);
+  .ms-dd-option {
+    display: flex; align-items: center; gap: 10px; padding: 9px 10px; margin: 0 !important; border-radius: 8px;
+    cursor: pointer; font-size: 13px; font-weight: 500; color: var(--ink-700);
   }
-  .filter-chip .legend-dot { width: 8px; height: 8px; }
+  .ms-dd-option:hover { background: var(--ink-50); }
+  .ms-dd-option input { width: 16px; height: 16px; margin: 0 !important; flex-shrink: 0; accent-color: var(--pine-800); cursor: pointer; }
+  .ms-dd-option.nested { padding-left: 36px; }
+  .ms-dd-clear {
+    display: block; width: 100%; margin-top: 4px; padding: 9px 10px; text-align: left; cursor: pointer;
+    background: none; border: 0; border-top: 1px solid var(--ink-100);
+    font-family: var(--font-body); font-size: 13px; font-weight: 600; color: var(--pine-700);
+  }
+  .ms-dd-clear:disabled { color: var(--ink-400); cursor: default; }
+  .leads-only .band-toggle, .leads-only .band dl { display: none; }
+  .leads-only .band summary { pointer-events: none; }
+  .ms-no-match { padding: 48px 32px; text-align: center; font-size: 14px; color: var(--ink-500); }
   .hidden-by-filter { display: none !important; }
   .sermon-summary {
     padding: 24px 32px 8px;
@@ -216,11 +236,15 @@
     .ms-header { padding: 32px 16px 24px !important; }
     .ms-header h1 { font-size: 30px !important; }
     .ms-footer { padding: 20px 16px !important; }
-    .filter-bar { padding: 12px 16px; }
+    .filter-bar { padding: 12px 16px; gap: 10px; flex-wrap: nowrap; }
+    .ms-dd { flex: 1 1 0; min-width: 0; }
+    .ms-dd summary { min-width: 0; }
+    .ms-dd:last-child .ms-dd-panel { left: auto; right: 0; }
     .ministry-row-public { grid-template-columns: 1fr; gap: 4px; padding: 10px 16px; }
     .ministry-row-roles .ministry-row-label { padding-top: 0; }
     .band summary { flex-wrap: nowrap; }
     .band-toggle-full { display: none; }
+    .lead-tag { display: block; margin-left: 0; line-height: 1.3; }
     .ms-nav-links .ms-nav-secondary { display: none; }
   }
 
@@ -332,27 +356,31 @@
   </div>
   {% endif %}
 
-  {# Filter bar — week selector + ministry chips. Filtering is client-side via JS. #}
+  {# Filter bar: week and ministry dropdowns, several choices each; nothing ticked = all. Client-side via JS. #}
   {% if schedule.weeks and schedule.ministries %}
   <div class="filter-bar" id="ms-filter-bar">
-    <div class="filter-group">
-      <span class="filter-label">Week</span>
-      <button type="button" class="filter-chip active" data-week-filter="all">All</button>
-      {% for w in schedule.weeks %}
-      <button type="button" class="filter-chip" data-week-filter="{{ w.number }}">Week {{ w.number }}</button>
-      {% endfor %}
-    </div>
-    <div class="filter-group">
-      <span class="filter-label">Ministry</span>
-      <button type="button" class="filter-chip active" data-ministry-filter="__all__">All</button>
-      {% for ministry in schedule.ministries %}
+    <details class="ms-dd" data-filter="week" data-all="All weeks" data-many="weeks">
+      <summary><span class="ms-dd-text">All weeks</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></summary>
+      <div class="ms-dd-panel">
+        {% for w in schedule.weeks %}
+        <label class="ms-dd-option"><input type="checkbox" autocomplete="off" value="{{ w.number }}"><span>Week {{ w.number }}</span></label>
+        {% endfor %}
+        <button type="button" class="ms-dd-clear" disabled>Show all weeks</button>
+      </div>
+    </details>
+    <details class="ms-dd" data-filter="ministry" data-all="All ministries" data-many="ministries">
+      <summary><span class="ms-dd-text">All ministries</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg></summary>
+      <div class="ms-dd-panel">
+        {% for ministry in schedule.ministries %}
         {% set colors = schedule.ministry_colors.get(ministry, {}) %}
-        <button type="button" class="filter-chip" data-ministry-filter="{{ ministry }}">
-          <span class="legend-dot {{ colors.get('dot', 'bg-sky-500') }}"></span>
-          {{ ministry }}
-        </button>
-      {% endfor %}
-    </div>
+        <label class="ms-dd-option"><input type="checkbox" autocomplete="off" value="{{ ministry }}"><span class="legend-dot {{ colors.get('dot', 'bg-sky-500') }}"></span><span>{{ ministry }}</span></label>
+        {% if music_ministry and ministry == music_ministry %}
+        <label class="ms-dd-option nested"><input type="checkbox" autocomplete="off" value="__lead__"><span>Worship Lead</span></label>
+        {% endif %}
+        {% endfor %}
+        <button type="button" class="ms-dd-clear" disabled>Show all ministries</button>
+      </div>
+    </details>
   </div>
   {% endif %}
 
@@ -409,7 +437,7 @@
               <details class="band">
                 <summary>
                   {% if rs.time %}<span class="service-time-tag service-time-{{ rs.time | lower }}">{{ rs.time }}</span>{% endif %}
-                  <span>{% if leads %}{{ leads[0].names | join(' & ') }}{% elif led_by %}{{ led_by }}{% else %}Worship leader to follow{% endif %}</span>
+                  <span>{% if leads %}{{ leads[0].names | join(' & ') }} <span class="lead-tag">Worship Lead</span>{% elif led_by %}{{ led_by }}{% else %}Worship leader to follow{% endif %}</span>
                   {% if band %}
                   <span class="band-toggle"><span><span class="band-toggle-full">Full </span>team</span>
                     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg>
@@ -459,72 +487,81 @@
     {% endfor %}
   </section>
   {% endfor %}
+  <p class="ms-no-match hidden-by-filter" id="ms-no-match">Nothing scheduled for this selection.</p>
   </div>
 
   <script>
     (function() {
       var bar = document.getElementById('ms-filter-bar');
       if (!bar) return;
-      var activeWeek = 'all';
-      var activeMinistries = new Set(['__all__']);
+      var dropdowns = Array.from(bar.querySelectorAll('.ms-dd'));
+      var noMatch = document.getElementById('ms-no-match');
 
-      function apply() {
-        var weekSections = document.querySelectorAll('.week-section');
-        weekSections.forEach(function(sec) {
-          var weekNum = sec.getAttribute('data-week');
-          var weekMatch = (activeWeek === 'all' || activeWeek === weekNum);
-
-          // Per-row ministry filter
-          var rows = sec.querySelectorAll('.ministry-row-public');
-          var anyVisibleRow = false;
-          rows.forEach(function(row) {
-            var m = row.getAttribute('data-ministry');
-            var visible = activeMinistries.has('__all__') || activeMinistries.has(m);
-            row.classList.toggle('hidden-by-filter', !visible);
-            if (visible) anyVisibleRow = true;
-          });
-
-          // Per-service-card visibility — hide if no rows visible under it
-          var cards = sec.querySelectorAll('.service-card');
-          var anyVisibleCard = false;
-          cards.forEach(function(card) {
-            var visibleRows = card.querySelectorAll('.ministry-row-public:not(.hidden-by-filter)');
-            var hasContent = visibleRows.length > 0;
-            card.classList.toggle('hidden-by-filter', !hasContent);
-            if (hasContent) anyVisibleCard = true;
-          });
-
-          sec.classList.toggle('hidden-by-filter', !(weekMatch && anyVisibleCard));
-        });
+      // What is ticked in one dropdown; an empty list means no filter.
+      function picked(name) {
+        return Array.from(bar.querySelectorAll('[data-filter="' + name + '"] input:checked'));
+      }
+      function values(name) {
+        return picked(name).map(function(box) { return box.value; });
       }
 
-      bar.addEventListener('click', function(e) {
-        var btn = e.target.closest('.filter-chip');
-        if (!btn) return;
+      function label(dd) {
+        var boxes = picked(dd.dataset.filter);
+        var names = boxes.map(function(box) { return box.parentNode.textContent.trim(); });
+        dd.querySelector('.ms-dd-text').textContent =
+          !names.length ? dd.dataset.all : names.length < 3 ? names.join(', ') : names.length + ' ' + dd.dataset.many;
+        dd.classList.toggle('filtered', names.length > 0);
+        dd.querySelector('.ms-dd-clear').disabled = !names.length;
+      }
 
-        if (btn.hasAttribute('data-week-filter')) {
-          activeWeek = btn.getAttribute('data-week-filter');
-          bar.querySelectorAll('[data-week-filter]').forEach(function(b) { b.classList.remove('active'); });
-          btn.classList.add('active');
-        } else if (btn.hasAttribute('data-ministry-filter')) {
-          var val = btn.getAttribute('data-ministry-filter');
-          if (val === '__all__') {
-            activeMinistries = new Set(['__all__']);
-          } else {
-            activeMinistries.delete('__all__');
-            if (activeMinistries.has(val)) {
-              activeMinistries.delete(val);
-            } else {
-              activeMinistries.add(val);
-            }
-            if (activeMinistries.size === 0) activeMinistries = new Set(['__all__']);
-          }
-          bar.querySelectorAll('[data-ministry-filter]').forEach(function(b) {
-            var v = b.getAttribute('data-ministry-filter');
-            b.classList.toggle('active', activeMinistries.has(v));
+      function apply() {
+        dropdowns.forEach(label);
+        var weeks = values('week');
+        var ministries = values('ministry');
+        var anyVisible = false;
+
+        document.querySelectorAll('.week-section').forEach(function(sec) {
+          var anyCard = false;
+          sec.querySelectorAll('.service-card').forEach(function(card) {
+            var anyRow = false;
+            card.querySelectorAll('.ministry-row-public').forEach(function(row) {
+              var whole = !ministries.length || ministries.indexOf(row.dataset.ministry) > -1;
+              // "Worship Lead" alone keeps the music team's row but not its band.
+              var leadsOnly = !whole && row.classList.contains('ministry-row-roles') && ministries.indexOf('__lead__') > -1;
+              row.classList.toggle('leads-only', leadsOnly);
+              row.classList.toggle('hidden-by-filter', !whole && !leadsOnly);
+              if (whole || leadsOnly) anyRow = true;
+            });
+            // A service with nothing assigned yet still shows when no ministry is picked.
+            var show = anyRow || !ministries.length;
+            card.classList.toggle('hidden-by-filter', !show);
+            if (show) anyCard = true;
           });
-        }
+          var visible = anyCard && (!weeks.length || weeks.indexOf(sec.dataset.week) > -1);
+          sec.classList.toggle('hidden-by-filter', !visible);
+          if (visible) anyVisible = true;
+        });
+        noMatch.classList.toggle('hidden-by-filter', anyVisible);
+      }
+
+      bar.addEventListener('change', apply);
+      bar.addEventListener('click', function(e) {
+        var clear = e.target.closest('.ms-dd-clear');
+        if (!clear) return;
+        var dd = clear.closest('.ms-dd');
+        dd.querySelectorAll('input').forEach(function(box) { box.checked = false; });
+        dd.open = false;
         apply();
+      });
+      // Close on a click elsewhere or Escape.
+      document.addEventListener('click', function(e) {
+        dropdowns.forEach(function(dd) { if (!dd.contains(e.target)) dd.open = false; });
+      });
+      document.addEventListener('keydown', function(e) {
+        if (e.key !== 'Escape') return;
+        dropdowns.forEach(function(dd) {
+          if (dd.open) { dd.open = false; dd.querySelector('summary').focus(); }
+        });
       });
     })();
   </script>
