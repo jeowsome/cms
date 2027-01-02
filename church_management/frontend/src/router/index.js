@@ -25,6 +25,7 @@ const routes = [
   { path: "/collections/:name", name: "CollectionForm", component: () => import("@/pages/CollectionForm.vue"), props: true, meta: { requiresAuth: true, requiresFinance: true } },
 
   // Church Members (Finance Team or Admin)
+  { path: "/members/log", name: "MemberLog", component: () => import("@/pages/MemberLog.vue"), meta: { requiresAuth: true, requiresFinance: true } },
   { path: "/members", name: "MemberList", component: () => import("@/pages/MemberList.vue"), meta: { requiresAuth: true, requiresFinance: true } },
 
   // Disbursements (Finance Team or Admin)
@@ -84,6 +85,7 @@ const routes = [
   { path: "/music/change-password", name: "ChangePassword", component: () => import("@/pages/ChangePassword.vue"), meta: { requiresAuth: true, chrome: false } },
 
   // Admin / access management — Music Team Leader, Donation Admin (Pasig Admin) or Admin.
+  { path: "/envelope-requests", name: "EnvelopeRequests", component: () => import("@/pages/EnvelopeRequests.vue"), meta: { requiresAuth: true, requiresAdmin: true } },
   { path: "/admin/roles", name: "AdminRoles", component: () => import("@/pages/AdminRoles.vue"), meta: { requiresAuth: true, requiresRoleAdmin: true } },
 ];
 

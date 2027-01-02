@@ -24,7 +24,7 @@ def get_list():
     perms.require_finance()
     return frappe.get_all(
         "Church Member",
-        fields=["name", *FIELDS],
+        fields=["name", "record_id", *FIELDS],
         order_by="lastname asc, firstname asc",
         limit_page_length=0,
     )

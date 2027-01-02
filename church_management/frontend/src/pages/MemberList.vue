@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from "vue";
+import { useRouter } from "vue-router";
 import { useQuery, useQueryCache } from "@pinia/colada";
 import { call } from "@/composables/useFrappeApi";
 import PageHeader from "@/components/PageHeader.vue";
@@ -7,6 +8,7 @@ import DataTable from "@/components/DataTable.vue";
 import AppButton from "@/components/AppButton.vue";
 import MemberModal from "@/components/MemberModal.vue";
 
+const router = useRouter();
 const queryCache = useQueryCache();
 const search = ref("");
 const showModal = ref(false);
@@ -70,6 +72,7 @@ function onSaved() {
   <div class="px-4 sm:px-6 py-4 sm:py-6 max-w-5xl mx-auto w-full">
     <PageHeader title="Church Members" :subtitle="`${(members || []).length} members · envelope numbers resolve collection entries`">
       <template #actions>
+        <AppButton size="sm" variant="secondary" @click="router.push({ name: 'MemberLog' })">Change log</AppButton>
         <AppButton size="sm" @click="openCreate">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.5v15m7.5-7.5h-15" />

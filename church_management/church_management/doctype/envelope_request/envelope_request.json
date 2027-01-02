@@ -1,0 +1,137 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2027-01-02 15:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "first_name",
+  "last_name",
+  "gender",
+  "birthday",
+  "member_since",
+  "last_envelope_number",
+  "submitted_on",
+  "column_break_a1",
+  "status",
+  "number_given",
+  "admin_note",
+  "handled_by",
+  "handled_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "first_name",
+   "fieldtype": "Data",
+   "label": "First Name",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "last_name",
+   "fieldtype": "Data",
+   "label": "Last Name",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "gender",
+   "fieldtype": "Select",
+   "label": "Gender",
+   "options": "Male\nFemale",
+   "reqd": 1
+  },
+  {
+   "fieldname": "birthday",
+   "fieldtype": "Date",
+   "label": "Birthday",
+   "reqd": 1
+  },
+  {
+   "fieldname": "member_since",
+   "fieldtype": "Data",
+   "label": "Member Since"
+  },
+  {
+   "fieldname": "last_envelope_number",
+   "fieldtype": "Data",
+   "label": "Last Envelope Number",
+   "description": "The last number they remember."
+  },
+  {
+   "fieldname": "submitted_on",
+   "fieldtype": "Datetime",
+   "label": "Submitted On",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_a1",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "New\nChecking\nDone\nDeclined",
+   "default": "New",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "number_given",
+   "fieldtype": "Int",
+   "label": "Number Given",
+   "description": "Shown to the person when they search their name again.",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "admin_note",
+   "fieldtype": "Small Text",
+   "label": "Note",
+   "description": "Only administrators see this."
+  },
+  {
+   "fieldname": "handled_by",
+   "fieldtype": "Link",
+   "label": "Handled By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "handled_on",
+   "fieldtype": "Datetime",
+   "label": "Handled On",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2027-01-02 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Church Management",
+ "name": "Envelope Request",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "states": [],
+ "title_field": "first_name",
+ "track_changes": 1,
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

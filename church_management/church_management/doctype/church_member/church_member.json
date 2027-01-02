@@ -21,7 +21,8 @@
   "section_break_ministry",
   "ministry",
   "music_team_tag",
-  "music_role_preference"
+  "music_role_preference",
+  "record_id"
  ],
  "fields": [
   {
@@ -113,11 +114,22 @@
    "options": "Music Role Preference",
    "cannot_add_rows": 1,
    "cannot_delete_rows": 1
+  },
+  {
+   "fieldname": "record_id",
+   "fieldtype": "Data",
+   "label": "Record ID",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1,
+   "print_hide": 1,
+   "search_index": 1,
+   "description": "Permanent ID for the change history. Stays the same when the envelope number changes."
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-28 10:00:00.000000",
+ "modified": "2027-01-02 12:00:00.000000",
  "search_fields": "firstname,lastname,member_number",
  "modified_by": "Administrator",
  "module": "Church Management",

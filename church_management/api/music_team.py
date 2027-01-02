@@ -1011,7 +1011,9 @@ def update_my_music_profile(patch):
 		nickname = (patch["nickname"] or "").strip()
 		if len(nickname) > 30:
 			frappe.throw("Keep your nickname to 30 characters or fewer.")
-		frappe.db.set_value("Church Member", member, "nickname", nickname)
+		cm = frappe.get_doc("Church Member", member)
+		cm.nickname = nickname
+		cm.save(ignore_permissions=True)  # a normal save, so the member log records it
 		from church_management.api.music_schedule import sync_member_name
 
 		sync_member_name(member)

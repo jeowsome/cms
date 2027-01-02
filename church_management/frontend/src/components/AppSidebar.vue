@@ -73,6 +73,7 @@ const navItems = computed(() => {
     items.push({ label: "Audit Log", to: "/audit-log", icon: "shield" });
     items.push({ label: "Members", to: "/members", icon: "users" });
   }
+  if (session.isAdmin) items.push({ label: "Envelope Requests", to: "/envelope-requests", icon: "inbox" });
 
   // Donations — department users, Pasig Admin sees all departments.
   if (session.hasDonationAccess) {

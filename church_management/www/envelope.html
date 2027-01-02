@@ -1,0 +1,160 @@
+{% extends "templates/base.html" %}
+
+{% block title %}Find your envelope number — Jezreel Baptist Church Pasig{% endblock %}
+
+{% block favicon %}
+<link rel="shortcut icon" href="/assets/church_management/images/jbc-logo-192.png" type="image/png">
+{% endblock %}
+
+{%- block head -%}{%- endblock -%}
+
+{% block head_include %}
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.9/dist/cdn.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+    [x-cloak] { display: none !important; }
+    html, body { margin: 0; background: #fff; }
+    body { font-family: 'Work Sans', ui-sans-serif, system-ui, sans-serif; }
+    h1, h2, .font-display { font-family: 'Outfit', ui-sans-serif, system-ui, sans-serif; }
+    .field { display: block; width: 100%; margin-top: .375rem; padding: .75rem .875rem; font-size: 1rem; line-height: 1.5rem; color: #0f172a; background: #fff; border: 1px solid #94a3b8; border-radius: .625rem; min-height: 3.125rem; }
+    .field:focus { outline: 2px solid #047857; outline-offset: 1px; border-color: #047857; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
+</style>
+<script>
+    tailwind.config = { theme: { extend: { colors: { pine: { 50: '#ecfdf5', 100: '#d1fae5', 600: '#059669', 700: '#047857', 800: '#065f46', 900: '#064e3b', 950: '#022c22' } } } } };
+    window.csrfToken = "{{ csrf_token }}";
+
+    function envelopePage() {
+        return {
+            name: '', searched: '', results: null, more: false, close: false, busy: false, error: '',
+            formOpen: false, sending: false, formError: '', sent: false,
+            f: { first_name: '', last_name: '', gender: '', birthday: '', member_since: '', last_envelope_number: '', website: '' },
+            today: new Date().toLocaleDateString('en-CA'),
+            async post(method, data) {
+                const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+                if (window.csrfToken) headers['X-Frappe-CSRF-Token'] = window.csrfToken;
+                let res;
+                try {
+                    res = await fetch('/api/method/church_management.api.envelope.' + method, { method: 'POST', headers, body: JSON.stringify(data) });
+                } catch { throw new Error('No internet connection. Please try again.'); }
+                const body = await res.json().catch(() => ({}));
+                if (res.ok) return body.message;
+                if (res.status === 429) throw new Error('Many people are searching right now. Please try again in a few minutes.');
+                let text = '';
+                try { text = JSON.parse(JSON.parse(body._server_messages)[0]).message; } catch {}
+                throw new Error(text || 'Something went wrong. Please try again.');
+            },
+            async search() {
+                this.error = ''; this.busy = true; this.sent = false;
+                try {
+                    const r = await this.post('find', { name: this.name });
+                    Object.assign(this, { results: r.results, more: r.more, close: r.close, searched: this.name.trim() });
+                    this.formOpen = false;
+                } catch (e) { this.error = e.message; this.results = null; }
+                this.busy = false;
+            },
+            openForm() {
+                const words = this.name.trim().split(/\s+/).filter(Boolean);
+                if (!this.f.first_name && !this.f.last_name && words.length) {
+                    this.f.last_name = words.length > 1 ? words.pop() : '';
+                    this.f.first_name = words.join(' ');
+                }
+                this.formOpen = true; this.sent = false;
+                this.$nextTick(() => this.$refs.first.focus());
+            },
+            async send() {
+                this.formError = ''; this.sending = true;
+                try {
+                    await this.post('send_request', this.f);
+                    this.sent = true; this.formOpen = false;
+                    this.f = { first_name: '', last_name: '', gender: '', birthday: '', member_since: '', last_envelope_number: '', website: '' };
+                    this.$nextTick(() => this.$refs.sent.focus());
+                } catch (e) { this.formError = e.message; }
+                this.sending = false;
+            },
+        };
+    }
+</script>
+{% endblock %}
+
+{% block navbar %}{% endblock %}
+{% block banner %}{% endblock %}
+{% block footer %}{% endblock %}
+
+{% block content %}
+<div class="min-h-screen flex flex-col bg-white text-slate-700 antialiased">
+    <header class="border-b border-slate-200">
+        <div class="max-w-xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
+            <a href="/" class="flex items-center gap-3">
+                <img src="/assets/church_management/images/jbc-logo-192.png" alt="" width="40" height="40" class="w-10 h-10 rounded-full">
+                <span class="font-display font-bold text-slate-900 text-sm sm:text-base leading-tight">Jezreel Baptist Church</span>
+            </a>
+            <a href="/#give" class="text-sm font-semibold text-pine-800 hover:underline py-2">Give</a>
+        </div>
+    </header>
+
+    <main class="flex-1 max-w-xl w-full mx-auto px-4 py-8 sm:py-12" x-data="envelopePage()">
+        <h1 class="text-3xl sm:text-4xl font-extrabold text-slate-900 leading-tight">Find your envelope number</h1>
+        <p class="mt-3 leading-relaxed">Type your name to see your new number. Please use it once the new envelopes are on the rack.</p>
+
+        <form class="mt-6" @submit.prevent="search()">
+            <label for="name" class="font-semibold text-slate-900">Your name</label>
+            <div class="flex gap-2">
+                <input id="name" x-model="name" type="text" class="field min-w-0" autocomplete="name" autocapitalize="words" maxlength="80" required placeholder="First or last name">
+                <button type="submit" :disabled="busy" class="mt-1.5 shrink-0 px-5 rounded-[.625rem] bg-pine-800 text-white font-semibold hover:bg-pine-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pine-600 disabled:opacity-60 transition-colors" x-text="busy ? 'Searching' : 'Search'">Search</button>
+            </div>
+        </form>
+
+        <div aria-live="polite">
+            <p x-show="error" x-cloak x-text="error" class="mt-4 p-3 rounded-lg bg-red-50 text-red-800"></p>
+
+            <template x-if="results && results.length">
+                <section class="mt-6">
+                    <p x-show="close" class="mb-2">We couldn't find that exact name. Is it one of these?</p>
+                    <ul class="border-y border-slate-200 divide-y divide-slate-200">
+                        <template x-for="r in results" :key="r.number + r.name">
+                            <li class="flex items-center justify-between gap-4 py-3">
+                                <span class="text-lg font-semibold text-slate-900 min-w-0 break-words" x-text="r.name"></span>
+                                <span class="font-display text-4xl font-extrabold text-pine-800 tabular-nums" x-text="r.number"></span>
+                            </li>
+                        </template>
+                    </ul>
+                    <p x-show="more" class="mt-3">There are more names like this. Please type your first and last name.</p>
+                </section>
+            </template>
+
+            <p x-show="results && !results.length" x-cloak class="mt-6">We couldn't find “<span x-text="searched" class="font-semibold"></span>” on the list. Check the spelling, or send a request below.</p>
+        </div>
+
+        <div x-show="results && !formOpen && !sent" x-cloak class="mt-6">
+            <button type="button" @click="openForm()" class="w-full sm:w-auto px-5 py-3 rounded-[.625rem] border border-pine-800 text-pine-800 font-semibold hover:bg-pine-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pine-600 transition-colors">My name isn't here</button>
+        </div>
+
+        <section x-show="sent" x-cloak x-ref="sent" tabindex="-1" class="mt-8 p-5 rounded-xl bg-pine-50 text-pine-950 focus:outline-none">
+            <h2 class="text-xl font-bold">Your request was sent</h2>
+            <p class="mt-1.5 leading-relaxed">We will check it. Please search your name here again later to see your number.</p>
+        </section>
+
+        <form x-show="formOpen" x-cloak class="mt-8 pt-8 border-t border-slate-200" @submit.prevent="send()">
+            <h2 class="text-2xl font-bold text-slate-900">Request an envelope number</h2>
+            <p class="mt-1.5 leading-relaxed">Only our church administrators will see what you write here.</p>
+            <div class="mt-5 grid sm:grid-cols-2 gap-4">
+                <label class="font-semibold text-slate-900">First name<input x-ref="first" x-model="f.first_name" type="text" class="field font-normal" autocomplete="given-name" maxlength="60" required></label>
+                <label class="font-semibold text-slate-900">Last name<input x-model="f.last_name" type="text" class="field font-normal" autocomplete="family-name" maxlength="60" required></label>
+                <label class="font-semibold text-slate-900">Gender<select x-model="f.gender" class="field font-normal" required><option value="" disabled>Choose</option><option>Male</option><option>Female</option></select></label>
+                <label class="font-semibold text-slate-900">Birthday<input x-model="f.birthday" type="date" class="field font-normal" autocomplete="bday" min="1900-01-01" :max="today" required></label>
+                <label class="font-semibold text-slate-900">Member since <span class="font-normal text-slate-600">(optional)</span><input x-model="f.member_since" type="text" class="field font-normal" maxlength="40" placeholder="Year, like 2018"></label>
+                <label class="font-semibold text-slate-900">Last envelope number <span class="font-normal text-slate-600">(optional)</span><input x-model="f.last_envelope_number" type="text" class="field font-normal" maxlength="10" placeholder="The last one you remember"></label>
+                <label class="hidden" aria-hidden="true">Website<input x-model="f.website" type="text" tabindex="-1" autocomplete="off"></label>
+            </div>
+            <p x-show="formError" x-text="formError" role="alert" class="mt-4 p-3 rounded-lg bg-red-50 text-red-800"></p>
+            <button type="submit" :disabled="sending" class="mt-6 w-full sm:w-auto px-6 py-3 rounded-[.625rem] bg-pine-800 text-white font-semibold hover:bg-pine-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pine-600 disabled:opacity-60 transition-colors" x-text="sending ? 'Sending' : 'Send request'">Send request</button>
+        </form>
+    </main>
+</div>
+{% endblock %}

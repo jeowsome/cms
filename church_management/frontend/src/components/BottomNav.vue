@@ -72,6 +72,7 @@ const allItems = computed(() => {
         { label: "White Gift", to: "/white-gift", icon: "gift", group: "finance" },
         { label: "Templates", to: "/templates", icon: "layers", group: "finance" },
         { label: "Finance Report", to: "/finance-report", icon: "chart", group: "finance" },
+        ...(session.isAdmin ? [{ label: "Envelope requests", to: "/envelope-requests", icon: "inbox", group: "finance" }] : []),
       ]
     : [];
   const donations = session.hasDonationAccess ? [{ label: "Donations", to: "/donations", icon: "gift", group: "donations" }] : [];

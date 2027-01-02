@@ -135,6 +135,7 @@
                     <a href="#baptists" class="text-slate-600 hover:text-pine-800 transition-colors">We Are Baptists</a>
                     <a href="#history" class="text-slate-600 hover:text-pine-800 transition-colors">Our History</a>
                     <a href="#resources" class="text-slate-600 hover:text-pine-800 transition-colors">Resources</a>
+                    <a href="#give" class="text-slate-600 hover:text-pine-800 transition-colors">Give</a>
                     <a href="#visit" class="text-slate-600 hover:text-pine-800 transition-colors">Visit Us</a>
                     <a href="/church_management#/login" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-pine-800 text-white font-semibold hover:bg-pine-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pine-600 transition-colors cursor-pointer">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
@@ -153,6 +154,7 @@
                 <a href="#baptists" @click="mobileOpen=false" class="px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-100">We Are Baptists</a>
                 <a href="#history" @click="mobileOpen=false" class="px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-100">Our History</a>
                 <a href="#resources" @click="mobileOpen=false" class="px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-100">Resources</a>
+                <a href="#give" @click="mobileOpen=false" class="px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-100">Give to JBC</a>
                 <a href="#visit" @click="mobileOpen=false" class="px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-100">Visit Us</a>
                 <a href="/church_management#/login" class="mt-2 px-3 py-2.5 rounded-lg bg-pine-800 text-white font-semibold text-center hover:bg-pine-700">Login</a>
             </div>
@@ -389,6 +391,43 @@
             </ol>
         </section>
 
+        <!-- ============ GIVE ============ -->
+        <section id="give" aria-labelledby="give-heading" class="bg-slate-50 border-t border-slate-200">
+            <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
+            <div class="text-center max-w-2xl mx-auto mb-12" data-reveal>
+                <p class="text-pine-700 text-sm font-semibold mb-3">Give to JBC</p>
+                <h2 id="give-heading" class="font-display text-2xl sm:text-3xl font-extrabold leading-snug text-slate-900" style="text-wrap: balance">“Each one must give as he has decided in his heart, not reluctantly or under compulsion, for God loves a cheerful giver.”</h2>
+                <p class="mt-3 font-semibold text-slate-600">2 Corinthians 9:7</p>
+            </div>
+            <div class="grid gap-10 md:grid-cols-[18rem_1fr] md:gap-14 items-start">
+                <div class="order-2 md:order-1 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 text-center max-w-xs w-full mx-auto" data-reveal>
+                    <img src="/assets/church_management/images/jbc-gcash-qr.png" alt="QR code for the JBC GCash account" width="848" height="848" loading="lazy" class="w-full h-auto">
+                    <p class="mt-1 font-display font-bold text-lg text-slate-900">JBC GCash</p>
+                    <p class="text-sm text-slate-500">Transfer fees may apply.</p>
+                    <a href="/assets/church_management/images/jbc-gcash-qr.png" download="JBC-GCash-QR.png" class="mt-4 inline-flex w-full items-center justify-center px-5 py-3 rounded-lg bg-pine-800 text-white font-semibold hover:bg-pine-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pine-600 transition-colors cursor-pointer">Save the QR code</a>
+                </div>
+                <div class="order-1 md:order-2" data-reveal>
+                    <p class="text-slate-600 leading-relaxed">You can send your tithe, mission and offering through GCash.</p>
+                    <ol class="mt-6 space-y-4 text-slate-700 leading-relaxed list-decimal pl-5 marker:font-bold marker:text-pine-700">
+                        <li class="pl-2"><strong class="text-slate-900">Scan the QR code</strong> in your GCash app. If you are on your phone, save the QR code first, then upload it in GCash.</li>
+                        <li class="pl-2"><strong class="text-slate-900">Enter the total amount</strong> you are giving.</li>
+                        <li class="pl-2"><strong class="text-slate-900">Write a message</strong> with your name, your envelope number if you are a member, and the breakdown. <a href="/envelope" class="font-semibold text-pine-700 hover:underline">Find your envelope number</a></li>
+                    </ol>
+                    <div class="mt-6 rounded-2xl bg-white border border-slate-200 p-5">
+                        <p class="text-sm font-semibold text-slate-500">Example message for a total of ₱1,000</p>
+                        <p class="mt-1.5 font-display font-bold text-lg sm:text-xl text-slate-900">Juan Dela Cruz, 123, <span class="whitespace-nowrap">t-500,</span> <span class="whitespace-nowrap">m-300,</span> <span class="whitespace-nowrap">o-200</span></p>
+                        <dl class="mt-4 grid grid-cols-3 gap-3 text-sm">
+                            <div class="border-t-4 border-slate-900 pt-2"><dt class="font-display font-bold text-base text-slate-900">t = Tithe</dt><dd class="text-slate-600">₱500</dd></div>
+                            <div class="border-t-4 border-red-600 pt-2"><dt class="font-display font-bold text-base text-slate-900">m = Mission</dt><dd class="text-slate-600">₱300</dd></div>
+                            <div class="border-t-4 border-blue-700 pt-2"><dt class="font-display font-bold text-base text-slate-900">o = Offering</dt><dd class="text-slate-600">₱200</dd></div>
+                        </dl>
+                    </div>
+                    <p class="mt-6 text-slate-700 leading-relaxed"><strong class="text-slate-900">Guests and visitors:</strong> if you are also moved to give, you can use GCash too. Just write your name in the message. At church, please get a blank envelope without a number.</p>
+                </div>
+            </div>
+            </div>
+        </section>
+
         <!-- ============ VISIT / CTA ============ -->
         <section id="visit" aria-labelledby="visit-heading" class="bg-pine-950 text-white">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20 grid lg:grid-cols-2 gap-10 items-center">
@@ -486,6 +525,8 @@
                 <ul class="space-y-2 text-sm" role="list">
                     <li><a href="/ministry_schedule" class="hover:text-white transition-colors">Ministry Schedule</a></li>
                     <li><a href="/music_register" class="hover:text-white transition-colors">Music Team Registration</a></li>
+                    <li><a href="#give" class="hover:text-white transition-colors">Give to JBC</a></li>
+                    <li><a href="/envelope" class="hover:text-white transition-colors">Find Your Envelope Number</a></li>
                     <li><a href="/church_management#/login" class="hover:text-white transition-colors">Member Login</a></li>
                 </ul>
             </nav>

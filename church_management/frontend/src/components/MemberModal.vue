@@ -145,7 +145,8 @@ async function save() {
             <input v-model="form.address" type="text" class="cm-field" placeholder="Street, barangay, city" />
           </div>
 
-          <div class="flex justify-end gap-2 pt-2">
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <router-link v-if="member?.record_id" :to="{ name: 'MemberLog', query: { member: member.record_id } }" class="mr-auto text-xs font-semibold text-gray-500 hover:text-gray-900 hover:underline">History</router-link>
             <AppButton type="button" variant="secondary" size="sm" :disabled="saving" @click="emit('close')">Cancel</AppButton>
             <AppButton type="submit" size="sm" :loading="saving">
               {{ member ? "Save changes" : "Create member" }}

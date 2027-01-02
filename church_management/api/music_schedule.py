@@ -14,6 +14,7 @@ import frappe
 from frappe.utils import add_days, cint, getdate, now_datetime
 
 from church_management.api import permissions as perms
+from church_management.church_management import member_log
 
 MUSIC_MINISTRY = "Music Team"
 SERVICES = ("Morning", "Evening")
@@ -2098,7 +2099,9 @@ def merge_music_member(source, target):
 	if lead_not_allowed(tgt.get("gender")):
 		roles = [r for r in roles if r != perms.LEAD_ROLE]
 	_set_roles(tgt, roles, preferred)
-	tgt.save(ignore_permissions=True)
+	merging = f"Merged music placeholder {source} into {target}"
+	with member_log.through(merging):
+		tgt.save(ignore_permissions=True)
 	# Move links, then drop the placeholder. Where both answered for an activity, the real record's answer stays.
 	answered = frappe.get_all("Music Activity Reply", filters={"member": target}, pluck="activity")
 	if answered:
@@ -2113,7 +2116,8 @@ def merge_music_member(source, target):
 	):
 		if frappe.db.has_column(doctype, field):
 			frappe.db.sql(f"update `tab{doctype}` set `{field}` = %s where `{field}` = %s", (target, source))
-	frappe.delete_doc("Church Member", source, ignore_permissions=True, force=True)
+	with member_log.through(merging):
+		frappe.delete_doc("Church Member", source, ignore_permissions=True, force=True)
 	sync_member_name(target)
 	_emit("roles_updated", {"member": target})
 	return {"ok": True, "member": target}
