@@ -1,6 +1,6 @@
 {# "Church Events <year>" on the home page. Data: public_events.home(). #}
 {% set ev = church_events %}
-{% set calendar_url = "/calendar#/church-calendar?year=" ~ ev.year ~ "&view=year" %}
+{% set calendar_url = "/calendar#/church-calendar?year=" ~ ev.year ~ "&view=list" %}
 
 {% macro tentative(e) %}{% if e.tentative %}<span class="ml-1.5 inline-block align-middle rounded-md border border-dashed border-current px-1.5 text-xs font-medium leading-5 opacity-70">Tentative</span>{% endif %}{% endmacro %}
 

@@ -15,6 +15,7 @@ const props = defineProps({
   options: { type: Array, required: true },
   label: { type: String, required: true }, // what is chosen, for screen readers
   text: { type: String, required: true }, // what the button shows
+  suffix: { type: String, default: "" }, // extra word, where there is room for it
   multiple: { type: Boolean, default: false },
   allLabel: { type: String, default: "All" },
 });
@@ -33,8 +34,8 @@ const ITEM = "flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-gray-8
 
 <template>
   <DropdownMenuRoot :modal="false">
-    <DropdownMenuTrigger ref="trigger" class="inline-flex items-center gap-1.5 h-9 max-w-[14rem] px-3 rounded-xl bg-white border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" :aria-label="`${label}: ${text}`">
-      <span class="truncate">{{ text }}</span>
+    <DropdownMenuTrigger ref="trigger" class="inline-flex items-center gap-1.5 h-9 min-w-0 max-w-[14rem] px-3 rounded-xl bg-white border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" :aria-label="`${label}: ${text}`">
+      <span class="truncate">{{ text }}<span v-if="suffix" class="hidden lg:inline">&nbsp;{{ suffix }}</span></span>
       <svg class="w-3.5 h-3.5 shrink-0 text-gray-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
     </DropdownMenuTrigger>
     <DropdownMenuPortal>

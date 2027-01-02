@@ -13,15 +13,16 @@ import MarkdownView from "@/components/MarkdownView.vue";
 import ToggleSwitch from "@/components/ToggleSwitch.vue";
 import CalendarSkeleton from "@/components/calendar/CalendarSkeleton.vue";
 import DayPane from "@/components/calendar/DayPane.vue";
+import MoreMenu from "@/components/calendar/MoreMenu.vue";
 import NavStepper from "@/components/calendar/NavStepper.vue";
 import PickMenu from "@/components/calendar/PickMenu.vue";
+import PublicHeader from "@/components/calendar/PublicHeader.vue";
 import { calendarYear } from "@/composables/useCalendarYear";
 import { useDaySelection } from "@/composables/useDaySelection";
 import { useSessionStore } from "@/stores/session";
 import { setYearPublished } from "@/utils/publishYear";
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from "reka-ui";
 import { useEventListener } from "@vueuse/core";
-import SunLights from "@/components/SunLights.vue";
 import {
   MONTHS, REPLACES, WEEKDAYS, byDay, deptColor, deptShort, fmtDate, fmtRange, fmtRuns, fmtTime,
   monthGrid, parseIso, servicesOn, todayIso,
@@ -38,17 +39,16 @@ const props = defineProps({ publicView: { type: Boolean, default: false } });
 const router = useRouter();
 const route = useRoute();
 const session = useSessionStore();
-// Served by Frappe from the app's public folder, not bundled by Vite.
-const LOGO = "/assets/church_management/images/jbc-logo-192.png";
 
 const now = new Date();
 // Kept for the browser tab, so a refresh stays on the month being planned.
 const stateKey = props.publicView ? "cm-cal-public" : "cm-cal";
 const year = props.publicView ? usePersistedRef(`${stateKey}-year`, now.getFullYear(), "session") : calendarYear;
 const month = usePersistedRef(`${stateKey}-month`, now.getMonth(), "session");
-const view = usePersistedRef(props.publicView ? "cm-cal-view-public" : "cm-cal-view", "month");
+const view = props.publicView ? usePersistedRef("cm-cal-view-public", "list") : usePersistedRef("cm-cal-view", "month");
 const showProposed = usePersistedRef("cm-cal-proposed", true);
-const showHolidays = usePersistedRef("cm-cal-holidays", true);
+// The public page starts without holidays; planners keep their own switch.
+const showHolidays = props.publicView ? usePersistedRef("cm-cal-holidays-public", false) : usePersistedRef("cm-cal-holidays", true);
 const departments = usePersistedRef(`${stateKey}-departments`, []); // shown ones; none ticked = all
 
 /** Open a year at today, or at January when it isn't this year. */
@@ -59,7 +59,7 @@ function goToYear(y) {
 // The home page links to a year: /calendar#/church-calendar?year=2027
 const linkedYear = Number(route.query.year) || null;
 if (linkedYear && linkedYear !== year.value) goToYear(linkedYear);
-// "See the full calendar" on the home page asks for the year view.
+// "See the full calendar" on the home page asks for the list.
 if (["month", "year", "list"].includes(route.query.view)) view.value = route.query.view;
 
 const { data, isPending, error, refetch } = useQuery({
@@ -172,6 +172,7 @@ const listMonths = computed(() => {
 // ---------- list view: the month on screen, and jumping between months
 const root = ref(null);
 const bar = ref(null); // stays on top while the list scrolls
+const STRIP = 48; // what PublicHeader leaves on top of it (the bar's top-12)
 const listIndex = computed(() => listMonths.value.findIndex((x) => x.m === month.value));
 const scroller = () => (props.publicView ? root.value : document.getElementById("main-scroll-area"));
 const sectionOf = (m) => root.value?.querySelector(`[data-month="${m}"]`);
@@ -189,7 +190,12 @@ function scrollToMonth(m) {
   follow = false;
   month.value = m;
   const box = scroller();
-  box.scrollTop += el.getBoundingClientRect().top - bar.value.getBoundingClientRect().height - box.getBoundingClientRect().top - 12;
+  if (props.publicView && m === listMonths.value[0].m) {
+    box.scrollTop = 0; // nothing comes before it: show the whole page header
+    return;
+  }
+  const strip = props.publicView ? STRIP : 0;
+  box.scrollTop += el.getBoundingClientRect().top - bar.value.getBoundingClientRect().height - strip - box.getBoundingClientRect().top - 12;
 }
 for (const ev of ["wheel", "touchmove", "pointerdown", "keydown"]) useEventListener(window, ev, () => (follow = true), { passive: true, capture: true });
 useEventListener(window, "scroll", () => {
@@ -319,24 +325,29 @@ function openMonth(m) {
 </script>
 
 <template>
-  <div ref="root" :class="publicView ? 'min-h-screen bg-slate-50 h-screen overflow-y-auto' : ''">
-    <!-- Public header -->
-    <header v-if="publicView" class="relative overflow-hidden bg-gradient-to-br from-emerald-900 to-emerald-950 text-white">
-      <SunLights />
-      <div class="relative max-w-6xl mx-auto px-4 py-5 flex items-center gap-3">
-        <img :src="LOGO" alt="" class="w-11 h-11 rounded-full ring-4 ring-white/10" />
-        <div>
-          <h1 class="text-lg sm:text-xl font-bold leading-tight">Church Events {{ year }}</h1>
-          <p class="text-xs text-emerald-200">Jezreel Baptist Church Pasig<template v-if="sundayTimes"> · {{ sundayTimes }}</template></p>
-        </div>
-        <a href="/" class="ml-auto shrink-0 text-xs font-semibold text-emerald-100 hover:text-white hover:underline"><span class="sm:hidden">Home</span><span class="hidden sm:inline">Church home page</span></a>
-      </div>
-    </header>
+  <!-- h-full, not h-screen: on phones 100vh is taller than the screen, and the page would scroll twice. -->
+  <div ref="root" :tabindex="publicView ? -1 : null" :class="publicView ? 'h-full overflow-y-auto bg-slate-50 outline-none' : ''">
+    <PublicHeader v-if="publicView" :year="year" :times="sundayTimes" :scroller="root" />
 
     <div class="px-4 sm:px-6 py-4 sm:py-6 max-w-6xl mx-auto w-full">
+      <!-- Public page: everything in one row, on top while the page scrolls. Phones get the rest in a menu. -->
+      <div v-if="publicView" ref="bar" class="sticky top-12 z-30 -mt-4 sm:-mt-6 mb-2 -mx-4 sm:-mx-6 px-3 sm:px-6 py-2.5 flex items-center justify-between sm:justify-start gap-1 min-[350px]:gap-1.5 sm:gap-2 bg-slate-50">
+        <NavStepper v-if="view !== 'year'" compact :label="MONTHS[month]" unit="month" width="w-8 min-[350px]:w-9 md:w-[5.5rem]"
+                    :prev-disabled="view === 'list' && listIndex <= 0" :next-disabled="view === 'list' && listIndex >= listMonths.length - 1" @step="stepMonth" />
+        <NavStepper compact :label="year" unit="year" width="w-8 min-[350px]:w-9 md:w-12" @step="stepYear" />
+        <AppButton size="sm" variant="secondary" class="!hidden md:!inline-flex h-9 shrink-0" @click="goToday">Today</AppButton>
+        <div class="flex min-w-0 min-[350px]:shrink-0"><PickMenu v-model="view" :options="VIEWS" label="View" :text="VIEWS.find((v) => v.value === view)?.label" suffix="view" /></div>
+        <div class="hidden md:flex min-w-0 items-center gap-3">
+          <PickMenu v-model="departments" multiple :options="departmentOptions" label="Departments" :text="departmentText" all-label="All departments" />
+          <ToggleSwitch v-model="showHolidays" label="Holidays" class="shrink-0" />
+        </div>
+        <div class="md:hidden"><MoreMenu v-model:departments="departments" v-model:holidays="showHolidays" :options="departmentOptions" @today="goToday" /></div>
+      </div>
+
+      <template v-else>
       <!-- Where we are, and the main actions. Stays on top while the list scrolls. -->
-      <div ref="bar" class="flex flex-wrap items-center gap-2 pb-2" :class="view === 'list' ? ['sticky top-0 z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-2', publicView ? 'bg-slate-50' : 'bg-gray-50'] : ''">
-        <h1 v-if="!publicView" class="hidden xl:block text-2xl font-bold text-gray-900 mr-2">Calendar</h1>
+      <div ref="bar" class="flex flex-wrap items-center gap-2 pb-2" :class="view === 'list' ? 'sticky top-0 z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-2 bg-gray-50' : ''">
+        <h1 class="hidden xl:block text-2xl font-bold text-gray-900 mr-2">Calendar</h1>
         <NavStepper v-if="view !== 'year'" :label="MONTHS[month]" unit="month" width="min-w-[5rem] sm:min-w-[5.5rem]"
                     :prev-disabled="view === 'list' && listIndex <= 0" :next-disabled="view === 'list' && listIndex >= listMonths.length - 1" @step="stepMonth" />
         <NavStepper :label="year" unit="year" @step="stepYear" />
@@ -390,6 +401,7 @@ function openMonth(m) {
           <span class="min-w-[1.25rem] px-1 rounded-full text-center leading-5" :class="undated.length ? 'bg-amber-100 text-amber-900' : 'bg-gray-100 text-gray-500'">{{ undated.length }}</span>
         </button>
       </div>
+      </template>
 
       <!-- Publish state -->
       <div v-if="data && !yearPublished && !planner" class="mb-4 p-3 rounded-2xl bg-amber-50 border border-amber-100 text-sm text-amber-900">
@@ -525,7 +537,7 @@ function openMonth(m) {
                 <ul class="divide-y divide-gray-100">
                   <li v-for="a in d.items" :key="a.name">
                     <button class="w-full text-left px-3 sm:px-4 py-2 flex items-start gap-3 hover:bg-gray-50" @click="openActivity(a)">
-                      <span class="w-16 shrink-0 pt-0.5 text-xs font-semibold tabular text-gray-500">
+                      <span class="w-16 shrink-0 pt-0.5 text-xs font-semibold tabular text-gray-500" :class="publicView && !a.all_day && !a.start_time ? 'hidden sm:inline' : ''">
                         {{ a.all_day ? "All day" : a.start_time ? fmtTime(a.start_time) : "—" }}
                       </span>
                       <span class="min-w-0 flex-1">
