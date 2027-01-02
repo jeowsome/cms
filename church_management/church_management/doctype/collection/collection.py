@@ -1,6 +1,7 @@
 # Copyright (c) 2021, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+import re
 import frappe
 from frappe.model.document import Document
 from operator import itemgetter
@@ -187,7 +188,19 @@ class Collection(Document):
 
 @frappe.whitelist()
 def number_sorter(collection):
-	return sorted([{'order': int(num['number'][0:-1]) + .1 if num['number'][-1].isalpha() else int(num['number']), 'number': num['number'], 'amount': num['amount']} for num in [collect for collect in collection]], key=itemgetter('order'))
+	return sorted(
+		[{'order': envelope_order(num['number']), 'number': num['number'], 'amount': num['amount']} for num in collection],
+		key=itemgetter('order'),
+	)
+
+
+def envelope_order(number):
+	"""Sort key: 9, 9A, 10 ... then everything else (OLD-32, MT-0007, blank)."""
+	m = re.fullmatch(r"(\d+)(A?)", str(number or ""))
+	if m:
+		return int(m.group(1)) + (.1 if m.group(2) else 0)
+	digits = re.search(r"\d+", str(number or ""))
+	return 1000000 + (int(digits.group()) if digits else 0)
 
 
 @frappe.whitelist()

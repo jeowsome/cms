@@ -10,8 +10,8 @@ def clean_envelope(value):
 	"A" ("#80" -> "80", "0101 - a" -> "101A"). Keep in step with cleanEnvelope()
 	in frontend/src/utils/envelope.js."""
 	text = str(value or "").strip().upper()
-	if text.startswith("MT"):
-		return ""  # a music-team placeholder number, not an envelope
+	if text.startswith(("MT", "OLD")):
+		return ""  # a music-team placeholder or a retired number, not an envelope in use
 	m = re.search(r"0*([0-9]+)(?:[\s-]*(A)(?![A-Z]))?", text)
 	return m.group(1) + (m.group(2) or "") if m else ""
 
